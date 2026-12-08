@@ -28,6 +28,74 @@ test('cap menu previews all caps and applies them with undo', async ({ page }, i
   await choose(page, '#prop-cap-picker', 'Flat'); await expect(path).not.toHaveAttribute('stroke-linecap');
 });
 
+test('corner joins use the same preview picker as caps', async ({ page }) => {
+  const id = await boot(page);
+  const path = page.locator(`[id="${id}"]`);
+  const picker = page.locator('#prop-join-picker');
+  await picker.click();
+  const menu = page.getByRole('menu', { name: 'Corner style' });
+  await expect(menu.getByRole('menuitemradio').locator('svg')).toHaveCount(3);
+  await menu.getByRole('menuitemradio', { name: 'Bevel' }).click();
+  await expect(path).toHaveAttribute('stroke-linejoin', 'bevel');
+  await expect(picker).toBeFocused();
+  await page.keyboard.press('Control+z');
+  await expect(path).not.toHaveAttribute('stroke-linejoin');
+});
+
+test('open path strokes align to either side and retain their authored width', async ({ page }) => {
+  const id = await boot(page);
+  await page.locator('#panel-stroke .ap-expand').click();
+  const readAlignment = () => page.evaluate(id => {
+    const { state } = window as any;
+    const el = document.getElementById(id)!;
+    const clip = document.getElementById('sa-clip-' + id)?.querySelector('path');
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const region = new Path2D(clip?.getAttribute('d') ?? '');
+    return {
+      above: ctx.isPointInPath(region, 300, 176),
+      below: ctx.isPointInPath(region, 300, 184),
+      authoredWidth: state.getSelectedShape().style.strokeWidth,
+      renderedWidth: el.getAttribute('stroke-width'),
+      alignment: el.getAttribute('data-stroke-align'),
+    };
+  }, id);
+
+  await page.getByRole('button', { name: 'Inside', exact: true }).click();
+  expect(await readAlignment()).toEqual({ above: true, below: false, authoredWidth: 8, renderedWidth: '16', alignment: 'inside' });
+  await page.getByRole('button', { name: 'Outside', exact: true }).click();
+  expect(await readAlignment()).toEqual({ above: false, below: true, authoredWidth: 8, renderedWidth: '16', alignment: 'outside' });
+  const outlined = await page.evaluate(async () => {
+    const { state } = window as any;
+    const ok = await state.outlineSelectedStroke();
+    const box = state.getSelectedShape().element.getBBox();
+    return { ok, top: box.y, height: box.height };
+  });
+  expect(outlined.ok).toBe(true);
+  expect(outlined.top).toBeCloseTo(180);
+  expect(outlined.height).toBeCloseTo(8);
+});
+
+test('inside stroke follows a curved open path and uses the interior of a closed loop', async ({ page }) => {
+  const id = await boot(page);
+  const samples = await page.evaluate(id => {
+    const { state } = window as any;
+    const path = document.getElementById(id)!;
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const sample = (d: string, x: number, y: number) => {
+      path.setAttribute('d', d);
+      state.setSelectionStrokeAlign('inside');
+      const clip = document.getElementById('sa-clip-' + id)!.querySelector('path')!;
+      const region = new Path2D(clip.getAttribute('d')!);
+      return [ctx.isPointInPath(region, x, y - 3), ctx.isPointInPath(region, x, y + 3)];
+    };
+    return [
+      sample('M160 180 C 160 100 480 100 480 180', 320, 120),
+      sample('M160 180 H480 V280 H160 Z', 320, 180),
+    ];
+  }, id);
+  expect(samples).toEqual([[true, false], [false, true]]);
+});
+
 test('endpoint menus show previews and keep start and end independent', async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   const id = await boot(page); const path = page.locator(`[id="${id}"]`);

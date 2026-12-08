@@ -21,8 +21,12 @@ import { ensureOffsetEngine } from '../core/boolean';
 import { selectionUnionRect, placeContextPopover, hideContextPopover } from './selection-popover';
 import { hasDirection } from '../core/path-direction';
 import { previewDirection, reverseSelectionWithFlourish } from './direction-overlay';
+import { getCommand, isEnabled, runCommand, type CommandContext } from '../commands';
+import { addPathOverflow } from './context-menu';
 
 let popover: HTMLDivElement | null = null;
+let updateOverflow: () => boolean;
+let updateRound: (pathLike: boolean) => boolean;
 
 // Shapes whose geometry supports these stroke/path operations.
 const PATH_TYPES = new Set<ShapeData['type']>([
@@ -83,13 +87,20 @@ function defaultOffset(state: AppState): number {
   return Math.max(4, Math.round((w || 4) + 4));
 }
 
-export function setupPathActions(state: AppState): void {
+export function setupPathActions(ctx: CommandContext): void {
   if (popover) return;
+  const { state } = ctx;
   const el = document.createElement('div');
   el.id = 'path-actions-popover';
   el.className = 'path-actions-popover ctx-popover';
   el.hidden = true;
   el.addEventListener('mousedown', (e) => e.stopPropagation()); // don't clear selection
+
+  const roundCommand = getCommand('path.round-corners')!;
+  const round = document.createElement('button');
+  round.dataset.pathAction = 'round-corners';
+  round.textContent = roundCommand.label;
+  round.addEventListener('click', () => runCommand(roundCommand.id, ctx));
 
   for (const a of ACTIONS) {
     const btn = document.createElement('button');
@@ -102,7 +113,9 @@ export function setupPathActions(state: AppState): void {
       btn.addEventListener('mouseleave', () => previewDirection([]));
     }
     el.appendChild(btn);
-    if (a.key === 'reverse') { // editing | stroke operations
+    if (a.key === 'reverse') {
+      el.appendChild(round);
+
       const sep = document.createElement('span');
       sep.className = 'pf-pop-sep';
       sep.setAttribute('data-pa-sep', '');
@@ -110,6 +123,12 @@ export function setupPathActions(state: AppState): void {
     }
   }
 
+  updateOverflow = addPathOverflow(el, ctx, ['path.reverse', 'path.round-corners', 'path.outline-stroke']);
+  updateRound = (pathLike) => {
+    const available = pathLike && isEnabled(roundCommand, ctx);
+    round.style.display = available ? '' : 'none';
+    return available;
+  };
   document.body.appendChild(el);
   popover = el;
 }
@@ -129,15 +148,18 @@ export function updatePathActionsPopover(state: AppState): void {
   // a group is exactly where imported artwork keeps its paths.
   const show = state.currentTool === 'select' && !state.editingPathId
     && !state.interactive
-    && !!only && PATH_TYPES.has(only.type);
+    && !!only && (PATH_TYPES.has(only.type) || only.type === 'text');
   if (!show || !only) { hideContextPopover(pop, state); return; }
 
+  const pathLike = PATH_TYPES.has(only.type);
+  const rounded = updateRound(pathLike);
   for (const a of ACTIONS) {
     const btn = pop.querySelector<HTMLButtonElement>(`[data-path-action="${a.key}"]`);
-    if (btn) btn.style.display = !a.when || a.when(state, only) ? '' : 'none';
+    if (btn) btn.style.display = pathLike && (!a.when || a.when(state, only)) ? '' : 'none';
   }
   const sep = pop.querySelector<HTMLElement>('[data-pa-sep]');
-  if (sep) sep.style.display = (state.canNodeEdit(only.id) || hasDirection(only)) && hasStrokeStack(state, only) ? '' : 'none';
+  if (sep) sep.style.display = pathLike && (rounded || state.canNodeEdit(only.id) || hasDirection(only)) && hasStrokeStack(state, only) ? '' : 'none';
+  if (!updateOverflow() && !pathLike) { hideContextPopover(pop, state); return; }
 
   const rc = selectionUnionRect(state);
   if (!rc) { hideContextPopover(pop, state); return; }

@@ -421,17 +421,17 @@ export class DocumentManager {
     this.saveActiveIntoTab();
     this.activeId = id;
     this.loadTabIntoState(target); // atomically loads content + identity + display name
+    if (!target.view) this.centerOnArtboards();
     // Asset ids are document-scoped, so a style focused in the outgoing document
     // must not stay open — it would edit whatever asset shares that id here.
     this.host.clearFocusedStyle();
     this.onChange();
   }
 
-  /** SVG to render for a tab in the split-view preview: the LIVE document when it's
-   *  the active tab, otherwise the tab's stored snapshot (null = a never-used blank). */
-  tabSvgSnapshot(id: string): string | null {
-    if (id === this.activeId) return serializeDocumentSVG(this.state);
-    return this.tabs.find(t => t.id === id)?.svg ?? null;
+  /** Content and camera for the inactive pane. A never-used blank has no snapshot. */
+  tabPreview(id: string): { svg: string | null; view: ViewState | null } | null {
+    const tab = this.tabs.find(t => t.id === id);
+    return tab ? { svg: tab.svg, view: tab.view } : null;
   }
 
   /** Close a tab. Closing the LAST tab doesn't leave the editor tab-less: it swaps

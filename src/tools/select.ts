@@ -7,6 +7,7 @@ import type { Point, ShapeData, BBox } from '../core/types';
 import { scalePathData } from '../core/path-model';
 import { resizeBox, resizeAnchor, translateShapeGeometry, scalePoints } from '../core/shape-adapters';
 import { nudgeTranslate, setRotation, getRotation } from '../core/transform';
+import { snapAlongGrid, snapPointToGrid } from '../core/grid-snap';
 import {
   collectSnapTargets, computeSnap, computeResizeSnap, computeResizeSnapProportional,
   drawSnapGuides, clearSnapGuides, SNAP_PX, grabAnchor, collectPointTargets, computePointSnap,
@@ -117,6 +118,7 @@ export class SelectTool extends BaseTool {
    *  ancestor's. Distinct from resizeRotation, which is the element's own and is
    *  what gets re-pinned onto the element after a rotated resize. */
   private resizeDeltaAngle = 0;
+  private resizeHandleOrigin: Point | null = null;
   private resizeAnchorLocal: Point | null = null;  // fixed corner, element-local
   private resizeAnchorLayer: Point | null = null;  // same corner, drawing-layer space
 
@@ -280,6 +282,7 @@ export class SelectTool extends BaseTool {
       this.resizeOrigTransform = null;
       this.resizeRotation = 0;
       this.resizeDeltaAngle = 0;
+      this.resizeHandleOrigin = null;
       this.resizeWorldBox = null;
       this.resizeParentBox = null;
       this.resizeAnchorLocal = null;
@@ -338,6 +341,12 @@ export class SelectTool extends BaseTool {
         this.resizeDeltaAngle = tag !== 'g'
           ? layerRotationOf(this.svgCanvas, el)
           : (parentEl ? layerRotationOf(this.svgCanvas, parentEl) : 0);
+        const grip = e.target as SVGRectElement;
+        if (this.resizeDeltaAngle && grip.tagName.toLowerCase() === 'rect') {
+          this.resizeHandleOrigin = this.localPointToLayer(grip,
+            grip.x.baseVal.value + grip.width.baseVal.value / 2,
+            grip.y.baseVal.value + grip.height.baseVal.value / 2);
+        }
         if (this.resizeRotation && this.resizeOrigBBox) {
           const a = resizeAnchor(this.resizeOrigBBox, handle);
           this.resizeAnchorLocal = { x: a.fx, y: a.fy };
@@ -545,11 +554,10 @@ export class SelectTool extends BaseTool {
       // ROTATED box: the handles sit on it, so the drag must act along the shape's
       // LOCAL axes — rotate the world delta by −angle before any box math. The angle
       // is the whole local→layer rotation, so it covers a rotation held by an
-      // ANCESTOR just as well as one on the element. (World-axis grid/edge snapping
-      // is skipped below: a rotated box has no world-aligned edges to snap.)
+      // ANCESTOR just as well as one on the element.
+      const radians = this.resizeDeltaAngle * Math.PI / 180;
+      const cos = Math.cos(radians), sin = Math.sin(radians);
       if (this.resizeDeltaAngle) {
-        const r = (this.resizeDeltaAngle * Math.PI) / 180;
-        const cos = Math.cos(r), sin = Math.sin(r);
         const ldx = cos * dx + sin * dy;
         const ldy = -sin * dx + cos * dy;
         dx = ldx; dy = ldy;
@@ -562,13 +570,25 @@ export class SelectTool extends BaseTool {
         const c = this.constrainProportional(dx, dy);
         dx = c.dx; dy = c.dy;
       }
-      // Smart-guide snapping of the dragged edge(s). When proportional we still
-      // snap, but proportionally so the ratio is preserved. Grid snap is skipped
-      // while proportional (it would fight the ratio); both bypass ⌘/Ctrl.
-      const gridR = !(e.metaKey || e.ctrlKey) && !proportional && !this.resizeDeltaAngle
-        ? this.state.activeGridSnap() : null;
+      const gridR = !(e.metaKey || e.ctrlKey) ? this.state.activeGridSnap() : null;
       const snapResize = this.state.snapEnabled && !(e.metaKey || e.ctrlKey) && !this.resizeDeltaAngle;
-      if (gridR) {
+      if (gridR && this.resizeHandleOrigin) {
+        const h = this.resizeHandle;
+        const horizontal = h.includes('e') || h.includes('w');
+        const vertical = h.includes('s') || h.includes('n');
+        if (!horizontal) dx = 0;
+        if (!vertical) dy = 0;
+        const origin = this.resizeHandleOrigin;
+        const delta = { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
+        const target = { x: origin.x + delta.x, y: origin.y + delta.y };
+        const snapped = horizontal && vertical && !proportional ? snapPointToGrid(target, gridR)
+          : snapAlongGrid(target, horizontal && vertical ? delta
+            : horizontal ? { x: cos, y: sin } : { x: -sin, y: cos }, gridR);
+        const wx = snapped.x - origin.x, wy = snapped.y - origin.y;
+        dx = cos * wx + sin * wy;
+        dy = -sin * wx + cos * wy;
+        clearSnapGuides(this.guidesLayer);
+      } else if (gridR && !proportional && !this.resizeDeltaAngle) {
         // Quantize the moving edge(s) of the resize to the frame grid (per-axis
         // spacing — a divisions grid's columns and rows can differ). The grid is
         // world space, so measure the moving edge on the WORLD box.
@@ -908,6 +928,7 @@ export class SelectTool extends BaseTool {
       this.resizeOrigFontSize = 0;
       this.resizeRotation = 0;
       this.resizeDeltaAngle = 0;
+      this.resizeHandleOrigin = null;
       this.resizeWorldBox = null;
       this.resizeParentBox = null;
       this.resizeAnchorLocal = null;

@@ -614,7 +614,7 @@ function buildStrokeDetails(state: AppState, layers: AppearanceLayer[], layerIdx
   if (sGrad) box.appendChild(mountInlineEditor(buildGradientEditor(state, sGrad, panelHost(state, 'stroke', pos))));
 
   // Align (center / inside / outside) — a per-ELEMENT emulation (stroke-align.ts),
-  // so it shows only for plain single-stroke shapes with an enclosable outline
+  // so it shows only for plain single-stroke shapes with supported outlines
   // (multi-stroke stacks use per-layer Offset instead). This is the only home of
   // the feature: the hidden legacy stroke panel was retired (#202).
   const alignables = state.getSelectedShapes().filter(s =>
@@ -627,7 +627,8 @@ function buildStrokeDetails(state: AppState, layers: AppearanceLayer[], layerIdx
       const b = el('button');
       if (v === current) b.classList.add('active');
       const span = document.createElement('span'); span.textContent = label; b.appendChild(span);
-      b.title = `Stroke sits ${v === 'center' ? 'centred on' : v} the path`;
+      b.title = v === 'center' ? 'Center the stroke on the path'
+        : `${label} the contour, or to the ${v === 'inside' ? 'left' : 'right'} of the direction of an open centerline`;
       b.addEventListener('click', () => state.setSelectionStrokeAlign(v));
       group.appendChild(b);
     }
@@ -742,7 +743,7 @@ function detailRow(label: string): HTMLElement {
 
 /** Shape types whose outline encloses an area — the only ones inside/outside
  *  alignment means anything for (open shapes fall back to center in the engine). */
-const ALIGNABLE_TYPES = new Set(['rect', 'ellipse', 'polygon', 'path']);
+const ALIGNABLE_TYPES = new Set(['rect', 'ellipse', 'polygon', 'path', 'line', 'polyline']);
 
 /** Turn a row-scoped edit into a per-stack editFn: resolves the row's (kind, pos)
  *  against EACH stack it runs on and skips stacks without that layer. */

@@ -82,3 +82,44 @@ test('Pen places new points on the grid in the frame where drawing begins', asyn
   expect(points[0].x).toBeCloseTo(357,2); expect(points[0].y).toBeCloseTo(303,2);
   expect(points[1].x).toBeCloseTo(457,2); expect(points[1].y).toBeCloseTo(363,2);
 });
+
+async function resizeHandlePoint(page: Page, handle: string) {
+  return page.locator(`[data-handle="${handle}"]`).evaluate((el: SVGRectElement) => {
+    const layer = document.querySelector<SVGGElement>('#drawing-layer')!;
+    const matrix = layer.getScreenCTM()!.inverse().multiply(el.getScreenCTM()!);
+    const box = el.getBBox();
+    const { x, y } = new DOMPoint(box.x + box.width / 2, box.y + box.height / 2).matrixTransform(matrix);
+    return { x, y };
+  });
+}
+
+for (const handle of ['se', 'e']) {
+  test(`rotated path resize snaps its ${handle} handle and keeps its opposite handle fixed`, async ({ page }) => {
+    const id = await setup(page, 'rotate(25)');
+    await page.keyboard.press('v');
+    const grid = await page.evaluate(id => {
+      const { state } = window as any;
+      state.setActiveArtboard(document.getElementById(id)!.closest('[data-frame]')!.id);
+      return state.activeGridSnap();
+    }, id);
+    expect(grid).toEqual({ ox: 37, oy: 23, sx: 20, sy: 20 });
+    const opposite = handle === 'se' ? 'nw' : 'w';
+    const fixed = await resizeHandlePoint(page, opposite);
+    const start = await resizeHandlePoint(page, handle);
+    const target = { x: start.x + 51, y: start.y + 19 };
+    await dragTo(page, `[data-handle="${handle}"]`, target.x, target.y);
+    const end = await resizeHandlePoint(page, handle);
+    const endFixed = await resizeHandlePoint(page, opposite);
+    expect(endFixed.x).toBeCloseTo(fixed.x, 2);
+    expect(endFixed.y).toBeCloseTo(fixed.y, 2);
+    await expect(page.locator(`[id="${id}"]`)).toHaveAttribute('transform', /rotate\(25(?:\s|,|\))/);
+    if (handle === 'se') {
+      expect(end.x).toBeCloseTo(37 + Math.round((target.x - 37) / 20) * 20, 2);
+      expect(end.y).toBeCloseTo(23 + Math.round((target.y - 23) / 20) * 20, 2);
+    } else {
+      const x = (end.x - 37) / 20, y = (end.y - 23) / 20;
+      expect(Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y)))).toBeLessThan(0.001);
+      expect(Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI).toBeCloseTo(25, 2);
+    }
+  });
+}

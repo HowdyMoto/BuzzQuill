@@ -20,7 +20,8 @@ import { ensureBooleanEngine, booleanEngineReady } from '../core/boolean';
 import { selectionIsBooleanable, NON_BOOLEANABLE } from '../core/pathfinder';
 import { selectionUnionRect, placeContextPopover, hideContextPopover } from './selection-popover';
 import { showToast } from './toast';
-import { formatAccelerator } from '../commands';
+import { formatAccelerator, type CommandContext } from '../commands';
+import { addPathOverflow } from './context-menu';
 
 // A clipping mask's TOP object must be vector (a raster can't be a clipPath).
 const MASK_TOP_TYPES = new Set<ShapeData['type']>([
@@ -77,6 +78,7 @@ const OPS: BooleanOp[] = ['unite', 'subtract', 'intersect', 'exclude', 'divide']
 const SWAP_TITLE = 'Subtract order — flips which shape is KEPT vs. cut away. Hover to preview; click to flip.';
 let subtractSwapped = false;
 let popover: HTMLDivElement | null = null;
+let updateOverflow: () => boolean;
 // True while a boolean commit is running. The hover preview arrives ASYNC (after
 // the engine warms up), so without this guard it can re-ghost the canvas after the
 // click's clearPreview() and get caught by the commit's rebuild (#212).
@@ -84,7 +86,8 @@ let committing = false;
 
 /** `getZoom` sizes Join's merge tolerance (a couple of screen pixels) at the
  *  current zoom, as the `path.join` command does. */
-export function setupPathfinder(state: AppState, getZoom: () => number = () => 1): void {
+export function setupPathfinder(ctx: CommandContext, getZoom: () => number): void {
+  const { state } = ctx;
   // Docked panel buttons (icons authored in index.html).
   document.querySelectorAll<HTMLButtonElement>('.pathfinder-buttons button[data-bool]')
     .forEach((btn) => wireBoolButton(state, btn, btn.getAttribute('data-bool') as BooleanOp));
@@ -93,7 +96,7 @@ export function setupPathfinder(state: AppState, getZoom: () => number = () => 1
   if (dockSwap) wireSwapButton(state, dockSwap);
   document.getElementById('pf-flatten')?.addEventListener('click', () => flattenSelected(state));
 
-  buildPopover(state, getZoom);
+  buildPopover(ctx, getZoom);
 }
 
 /** Reflect the current selection in the docked panel's enabled/disabled state. */
@@ -134,8 +137,9 @@ function disabledReason(state: AppState): string {
 // ---- Contextual floating popover ----
 
 /** Build the popover once and append it to the body (position: fixed). */
-function buildPopover(state: AppState, getZoom: () => number): void {
+function buildPopover(ctx: CommandContext, getZoom: () => number): void {
   if (popover) return;
+  const { state } = ctx;
   const el = document.createElement('div');
   el.id = 'pathfinder-popover';
   el.className = 'pathfinder-popover ctx-popover';
@@ -205,6 +209,7 @@ function buildPopover(state: AppState, getZoom: () => number): void {
   join.addEventListener('click', () => { state.joinPaths(2 / getZoom()); });
   el.appendChild(join);
 
+  updateOverflow = addPathOverflow(el, ctx, [...OPS.map(op => `path.${op}`), 'path.join']);
   document.body.appendChild(el);
   popover = el;
 }
@@ -225,9 +230,11 @@ export function updatePathfinderPopover(state: AppState): void {
   const show = state.currentTool === 'select'
     && !state.interactive
     && !state.editingPathId
-    && isolated?.type !== 'boolean' // inside a group is fine; inside a live boolean its operands are spoken for
-    && (bool || mask || join); // booleans need all-vector; Mask a vector on top (crops rasters too); Join two open paths
-  if (!show) { hideContextPopover(pop, state); clearMaskHint(); return; }
+    && state.selectedShapeIds.length >= 2
+    && isolated?.type !== 'boolean'; // inside a live boolean its operands are spoken for
+  if (!show || !(updateOverflow() || bool || mask || join)) {
+    hideContextPopover(pop, state); clearMaskHint(); return;
+  }
 
   // Boolean ops + swap show only when the whole selection is vector; Mask shows
   // whenever the top object is a valid vector mask. The separators bracket Mask

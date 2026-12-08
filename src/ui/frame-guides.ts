@@ -87,7 +87,7 @@ function layerFor(svgCanvas: SVGSVGElement): SVGGElement {
   return layer;
 }
 
-export function renderFrameGuides(state: AppState, svgCanvas: SVGSVGElement, zoom: number): void {
+export function renderFrameGuides(state: Pick<AppState, 'artboards'>, svgCanvas: SVGSVGElement, zoom: number): void {
   const layer = layerFor(svgCanvas);
   layer.innerHTML = '';
   if (zoom <= 0) return;

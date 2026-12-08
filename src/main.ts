@@ -494,8 +494,8 @@ setupLayerButtons(commandCtx);
 setupColorPicker(state);
 setupAlign(state);
 setupSwatches(state);
-setupPathfinder(state, () => canvas.getZoom());
-setupPathActions(state);
+setupPathfinder(commandCtx, () => canvas.getZoom());
+setupPathActions(commandCtx);
 setupImageActions(state);
 setupMeasureOverlay(state, canvas);
 setupShapePicker(state, canvas, svgCanvas);
@@ -573,6 +573,7 @@ document.addEventListener('visibilitychange', () => {
 setupFileDrop(state, docs, canvas);
 
 window.addEventListener('resize', () => {
+  if (docs.splitOn) { refitCanvas(); return; }
   canvas.initSize(getArtboardsBounds());
   renderFrameGuides(state, svgCanvas, canvas.getZoom());
   renderMaskGuides(state, svgCanvas, canvas.getZoom());
