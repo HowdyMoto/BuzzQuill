@@ -16,6 +16,9 @@ import { portableSvg } from '../core/raster-assets';
 // ---------------------------------------------------------------------------
 
 import type { DocumentManager } from '../core/document-manager';
+import type { Artboard } from '../core/types';
+import type { ViewState } from '../core/canvas';
+import { renderFrameGuides } from './frame-guides';
 
 let docs: DocumentManager;
 let onLayoutChange: () => void;
@@ -33,6 +36,10 @@ export function setupSplitView(deps: {
   document.getElementById('split-preview')?.addEventListener('click', () => {
     docs.focusGroup(otherGroup());
   });
+  const body = document.querySelector<HTMLElement>('.split-preview-body');
+  if (body) new ResizeObserver(() => {
+    if (docs.splitOn) renderPreview(body);
+  }).observe(body);
 
   setupGutterResize();
 }
@@ -111,41 +118,69 @@ export function updateSplitView(): void {
   if (preview) preview.hidden = !split;
   if (gutter) gutter.hidden = !split;
 
-  if (split) renderPreview(preview);
+  const body = preview?.querySelector<HTMLElement>('.split-preview-body');
+  if (split && body) renderPreview(body);
   else {
-    previewGeneration++; previewKey = ''; pendingPreview = null;
+    previewGeneration++; previewKey = ''; previewTab = null; pendingPreview = null;
     if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null;
-    preview?.querySelector('.split-preview-body')?.replaceChildren();
+    body?.replaceChildren();
   }
 
-  // The live canvas changed width iff split turned on/off or the panes swapped
-  // sides — refit its viewBox once the new grid has laid out.
+  // Measure the new column before it paints, keeping the document's zoom and
+  // world center even when the two panes have different widths.
   if (wasSplit !== split || prevLiveRight !== ws.classList.contains('live-right')) {
-    requestAnimationFrame(() => onLayoutChange());
+    onLayoutChange();
   }
+}
+
+function previewMarkup(svg: string, view: ViewState | null, width: number, height: number): string {
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const root = doc.documentElement as unknown as SVGSVGElement;
+  let zoom: number;
+  if (view) {
+    const box = view.viewBox;
+    zoom = view.zoom;
+    const w = width / zoom, h = height / zoom;
+    root.setAttribute('viewBox', `${box.x + (box.w - w) / 2} ${box.y + (box.h - h) / 2} ${w} ${h}`);
+  } else {
+    const box = root.viewBox.baseVal;
+    zoom = Math.min(width / box.width, height / box.height);
+  }
+  root.setAttribute('width', String(width));
+  root.setAttribute('height', String(height));
+  const metadata = root.querySelector('metadata.svgmaker-state');
+  if (metadata?.textContent) {
+    const { artboards, canvasBg } = JSON.parse(metadata.textContent) as { artboards: Artboard[]; canvasBg: string | null };
+    if (canvasBg) root.style.backgroundColor = canvasBg;
+    renderFrameGuides({ artboards }, root, zoom);
+  }
+  return new XMLSerializer().serializeToString(root);
 }
 
 /** Draw the non-focused group's document into the preview pane as an isolated <img>. */
 let previewGeneration = 0;
 let previewUrl: string | null = null;
 let previewKey = '';
+let previewTab: string | null = null;
 let previewWorking = false;
 let pendingPreview: { svg: string; body: HTMLElement; generation: number } | null = null;
-function renderPreview(pane: HTMLElement | null): void {
-  const body = pane?.querySelector('.split-preview-body') as HTMLElement | null;
-  if (!body) return;
+function renderPreview(body: HTMLElement): void {
   const shownId = docs.shownInGroup(otherGroup());
-  const svg = shownId ? docs.tabSvgSnapshot(shownId) : null;
-  const key = `${shownId}:${svg}`;
+  const snapshot = shownId ? docs.tabPreview(shownId) : null;
+  const { width, height } = body.getBoundingClientRect();
+  if (!width || !height) return;
+  const key = `${shownId}:${width}:${height}:${JSON.stringify(snapshot?.view)}:${snapshot?.svg}`;
   if (key === previewKey) return;
   previewKey = key; const generation = ++previewGeneration;
-  if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null;
-  if (!svg) {
+  if (shownId !== previewTab) body.replaceChildren();
+  previewTab = shownId;
+  if (!snapshot?.svg) {
+    if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null;
     pendingPreview = null;
     body.innerHTML = '<div class="split-preview-empty">Empty document — click to start editing</div>';
     return;
   }
-  pendingPreview = { svg, body, generation };
+  pendingPreview = { svg: previewMarkup(snapshot.svg, snapshot.view, width, height), body, generation };
   void drainPreview();
 }
 async function drainPreview(): Promise<void> {
@@ -157,6 +192,7 @@ async function drainPreview(): Promise<void> {
       const blob = await portableSvg(job.svg, true);
       if (job.generation !== previewGeneration) continue;
       const img = document.createElement('img'); img.alt = ''; img.draggable = false;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = URL.createObjectURL(blob); img.src = previewUrl;
       job.body.replaceChildren(img);
     }

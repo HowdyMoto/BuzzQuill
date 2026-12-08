@@ -6,10 +6,41 @@
  */
 
 import type { CommandContext } from '../commands';
-import { getCommand, isEnabled, primaryAccelerator, runCommand } from '../commands';
+import { getCommand, isEnabled, MENU_BAR, primaryAccelerator, runCommand } from '../commands';
 import { showContextMenu, type ContextMenuItem } from './panel-helpers';
 
 const SEP: ContextMenuItem = { separator: true, label: '', action: () => {} };
+
+/** The applicable Path menu commands beyond the toolbar's direct buttons. */
+export function addPathOverflow(
+  toolbar: HTMLElement, ctx: CommandContext, direct: string[],
+): () => boolean {
+  const ids = MENU_BAR.find(menu => menu.title === 'Path')!.items;
+  const items = () => ids.flatMap(id => {
+    if (id === '---') return [SEP];
+    if (direct.includes(id)) return [];
+    const item = commandItem(id, ctx);
+    return item && !item.disabled ? [item] : [];
+  }).filter((item, index, all) => !item.separator
+    || (index > 0 && !all[index - 1].separator && all.slice(index + 1).some(next => !next.separator)));
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'pf-pop-text';
+  button.textContent = '…';
+  button.title = 'More path actions';
+  button.setAttribute('aria-label', button.title);
+  button.addEventListener('click', () => {
+    const rect = button.getBoundingClientRect();
+    showContextMenu(rect.left, rect.bottom + 4, items(), button);
+  });
+  toolbar.appendChild(button);
+  return () => {
+    const available = items().length > 0;
+    button.style.display = available ? '' : 'none';
+    return available;
+  };
+}
 
 /** A menu item from a command id, or null if the command doesn't exist. */
 export function commandItem(id: string, ctx: CommandContext): ContextMenuItem | null {

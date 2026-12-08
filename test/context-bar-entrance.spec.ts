@@ -40,6 +40,28 @@ async function boot(page: Page): Promise<string[]> {
   });
 }
 const starts = (page: Page) => page.evaluate(() => (window as unknown as { __starts: number }).__starts);
+
+test('selected paths surface corner rounding and applicable overflow commands', async ({ page }) => {
+  const [, path, rect] = await boot(page);
+  await page.evaluate((id) => (window as unknown as { state: AnyState }).state.selectShape(id), path);
+  const toolbar = page.locator('#path-actions-popover');
+  await toolbar.getByRole('button', { name: 'Round Corners…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Round Corners' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await toolbar.getByRole('button', { name: 'More path actions' }).click();
+  const menu = page.locator('.context-menu');
+  await expect(menu.getByRole('button', { name: 'Smooth', exact: true })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Offset Path…' })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Outline Text' })).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Smooth', exact: true }).click();
+  await expect(menu).toHaveCount(0);
+
+  await page.evaluate((ids) => (window as unknown as { state: AnyState }).state.selectMultiple(ids), [path, rect]);
+  await page.locator('#pathfinder-popover').getByRole('button', { name: 'More path actions' }).click();
+  await expect(menu.getByRole('button', { name: 'Round Corners…' })).toBeVisible();
+});
+
 const centre = (page: Page, id: string) => page.evaluate((id) => {
   const r = document.getElementById(id)!.getBoundingClientRect();
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };

@@ -18,17 +18,20 @@
  * relative to the element's *stroke* bounding box, which shifts with the doubled
  * width — so it can't be aligned reliably. userSpaceOnUse has no such ambiguity.)
  *
- * Only closed shapes have a meaningful inside/outside; open shapes (line, open
- * polyline/path) fall back to centre.
+ * Filled open contours use SVG's implicit fill boundary. Open centerlines
+ * without an interior use the left (inside) or right (outside) of travel.
  */
 import { effectivePaint } from './effective-paint';
 import type { ShapeData } from './types';
 import { shapeToPathData } from './shape-adapters';
+import { openPathHasFillArea, openStrokeClipData } from './open-stroke-align';
 
 export type StrokeAlign = 'center' | 'inside' | 'outside';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const STROKE_CLIP_PREFIX = 'sa-clip-';
+const OPEN_TYPES = new Set<ShapeData['type']>(['line', 'polyline', 'path']);
+const openClips = new WeakMap<SVGElement, { d: string; width: number; align: StrokeAlign; limit: number; clip: string }>();
 
 function n(el: SVGElement, attr: string, dflt = 0): number {
   const v = el.getAttribute(attr);
@@ -36,10 +39,26 @@ function n(el: SVGElement, attr: string, dflt = 0): number {
   return Number.isFinite(f) ? f : dflt;
 }
 
-/** Local-space path data for a closed shape, or null if it has no enclosed area.
- *  The geometry itself comes from the shared shape-adapters converter; this module
- *  only owns the CLOSEDNESS policy (open shapes have no inside/outside). */
-export function shapeToClosedPathD(el: SVGElement, type: ShapeData['type']): string | null {
+/** Geometry used by both the live clip and operations that bake the stroke. */
+export function strokeAlignmentRegion(el: SVGElement, type: ShapeData['type'], align: Exclude<StrokeAlign, 'center'>, width: number): { d: string; directional: boolean } | null {
+  const closed = shapeToClosedPathD(el, type);
+  if (closed) return { d: closed, directional: false };
+  if (!OPEN_TYPES.has(type) || !(width > 0)) return null;
+  const d = shapeToPathData(el);
+  if (!d) return null;
+  const fill = effectivePaint(el, 'fill') ?? '#000000';
+  if (type !== 'line' && fill !== 'none' && openPathHasFillArea(d)) return { d, directional: false };
+  const limit = Math.max(1, n(el, 'stroke-miterlimit', 4));
+  let cached = openClips.get(el);
+  if (!cached || cached.d !== d || cached.width !== width || cached.align !== align || cached.limit !== limit) {
+    cached = { d, width, align, limit, clip: openStrokeClipData(d, align, width, limit) };
+    openClips.set(el, cached);
+  }
+  return cached.clip ? { d: cached.clip, directional: true } : null;
+}
+
+/** Local-space path data for a closed shape, or null for open geometry. */
+function shapeToClosedPathD(el: SVGElement, type: ShapeData['type']): string | null {
   if (type === 'rect' || type === 'ellipse' || type === 'polygon') {
     // Degenerate geometry (zero-size box/radii, empty points) has no area.
     if (type === 'rect' && el.tagName.toLowerCase() === 'rect' && (n(el, 'width') <= 0 || n(el, 'height') <= 0)) return null;
@@ -94,22 +113,23 @@ export function applyStrokeAlignment(
   // Clear any prior paint-order emulation; re-set below only if needed.
   el.style.removeProperty('paint-order');
 
-  const d = align === 'center' ? null : shapeToClosedPathD(el, type);
+  const region = align === 'center' ? null : strokeAlignmentRegion(el, type, align, authoredWidth);
 
-  if (!d) {
+  if (!region) {
     el.setAttribute('stroke-width', String(authoredWidth));
     el.removeAttribute('data-stroke-align');
     removeClip(el);
     dropEmptyStyle(el);
     return;
   }
+  const { d, directional } = region;
 
   el.setAttribute('stroke-width', String(authoredWidth * 2));
   el.setAttribute('data-stroke-align', align);
 
   // Outside + a fill: paint the doubled stroke beneath the fill so the fill hides
   // the inner half. Keeps the fill and needs no clip.
-  if (align === 'outside' && (effectivePaint(el, 'fill') ?? '').trim() !== 'none') {
+  if (!directional && align === 'outside' && (effectivePaint(el, 'fill') ?? '').trim() !== 'none') {
     removeClip(el);
     el.style.paintOrder = 'stroke';
     return;
@@ -131,7 +151,7 @@ export function applyStrokeAlignment(
   clip.textContent = '';
 
   const path = document.createElementNS(SVG_NS, 'path');
-  if (align === 'inside') {
+  if (directional || align === 'inside') {
     path.setAttribute('d', d);
   } else {
     // Outside: clip to (bounds MINUS shape) via even-odd. Size the bounds from

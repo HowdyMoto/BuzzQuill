@@ -7,6 +7,10 @@ export const CAP_CHOICES: Choice[] = (['butt', 'round', 'square'] as const).map(
   value: cap, label: ['Flat', 'Round', 'Square'][i],
   preview: svg(`<path d="M18 14 H62" stroke="currentColor" stroke-width="10" stroke-linecap="${cap}"/><path d="M62 2 V26" stroke="var(--ai-text-dim)" stroke-width="1" stroke-dasharray="2 2"/>`),
 }));
+export const JOIN_CHOICES: Choice[] = (['miter', 'round', 'bevel'] as const).map((join, i) => ({
+  value: join, label: ['Miter', 'Round', 'Bevel'][i],
+  preview: svg(`<path d="M21 22 L40 8 L59 22" fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="${join}"/>`),
+}));
 export function endChoices(start: boolean): Choice[] {
   const line = '<path d="M18 14 H62" stroke="currentColor" stroke-width="2"/>';
   return [{ value: '', label: 'None', preview: svg(line) }, ...MARKER_PRESETS.map(p => ({

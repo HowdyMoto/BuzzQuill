@@ -13,25 +13,31 @@ export interface ContextMenuItem {
 }
 
 let activeMenu: HTMLElement | null = null;
+let menuTrigger: HTMLButtonElement | null = null;
 
 function onDocMouseDown(e: MouseEvent): void {
   if (activeMenu && !activeMenu.contains(e.target as Node)) closeContextMenu();
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') closeContextMenu();
+  if (e.key === 'Escape') {
+    const trigger = menuTrigger;
+    closeContextMenu();
+    trigger?.focus();
+  }
 }
 
 export function closeContextMenu(): void {
   if (!activeMenu) return;
   activeMenu.remove();
   activeMenu = null;
+  menuTrigger = null;
   document.removeEventListener('mousedown', onDocMouseDown, true);
   document.removeEventListener('keydown', onKeyDown, true);
   window.removeEventListener('blur', closeContextMenu);
 }
 
-export function showContextMenu(x: number, y: number, items: ContextMenuItem[]): void {
+export function showContextMenu(x: number, y: number, items: ContextMenuItem[], trigger?: HTMLButtonElement): void {
   closeContextMenu();
 
   const menu = document.createElement('div');
@@ -78,6 +84,8 @@ export function showContextMenu(x: number, y: number, items: ContextMenuItem[]):
   menu.style.top = `${y}px`;
   document.body.appendChild(menu);
   activeMenu = menu;
+  menuTrigger = trigger ?? null;
+  if (trigger) menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
 
   // Nudge back into the viewport if it would overflow — and grow the open
   // animation from the corner nearest the cursor, so the menu always pops out

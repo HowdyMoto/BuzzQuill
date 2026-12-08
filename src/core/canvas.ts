@@ -20,6 +20,7 @@ export class CanvasController {
   private isPanning = false;
   private panStart: Point = { x: 0, y: 0 };
   private panViewBoxStart = { x: 0, y: 0 };
+  private panScreenToWorld: DOMMatrix | null = null;
   private cursorPosEl: HTMLElement;
   private zoomSelect: HTMLSelectElement;
   private onViewChange: (() => void) | null = null;
@@ -101,10 +102,13 @@ export class CanvasController {
       this.cursorPosEl.textContent = `${Math.round(pt.x)}, ${Math.round(pt.y)}`;
 
       if (this.isPanning) {
-        const dx = (e.clientX - this.panStart.x) / this.zoom;
-        const dy = (e.clientY - this.panStart.y) / this.zoom;
-        this.viewBox.x = this.panViewBoxStart.x - dx;
-        this.viewBox.y = this.panViewBoxStart.y - dy;
+        const dx = e.clientX - this.panStart.x;
+        const dy = e.clientY - this.panStart.y;
+        const delta = this.panScreenToWorld
+          ? new DOMPoint(dx, dy, 0, 0).matrixTransform(this.panScreenToWorld)
+          : { x: dx / this.zoom, y: dy / this.zoom };
+        this.viewBox.x = this.panViewBoxStart.x - delta.x;
+        this.viewBox.y = this.panViewBoxStart.y - delta.y;
         this.updateViewBox();
         this.notifyViewChange();
       }
@@ -115,11 +119,13 @@ export class CanvasController {
     this.isPanning = true;
     this.panStart = { x: clientX, y: clientY };
     this.panViewBoxStart = { x: this.viewBox.x, y: this.viewBox.y };
+    this.panScreenToWorld = this.svgCanvas.getScreenCTM()?.inverse() ?? null;
     this.svgCanvas.style.cursor = 'grabbing';
   }
 
   endPan(): void {
     this.isPanning = false;
+    this.panScreenToWorld = null;
     this.svgCanvas.style.cursor = '';
   }
 
@@ -136,6 +142,7 @@ export class CanvasController {
       const rect = this.svgCanvas.getBoundingClientRect();
       this.viewBox.w = rect.width / this.zoom;
       this.viewBox.h = rect.height / this.zoom;
+      this.updateViewBox();
       const newSvgPt = this.screenToSVG(screenCenter.x, screenCenter.y);
       this.viewBox.x += svgPt.x - newSvgPt.x;
       this.viewBox.y += svgPt.y - newSvgPt.y;
@@ -183,10 +190,8 @@ export class CanvasController {
 
   setViewState(v: ViewState): void {
     this.viewBox = { ...v.viewBox };
-    this.zoom = v.zoom;
-    this.updateViewBox();
-    this.updateZoomSelect();
-    this.notifyViewChange();
+    // A saved view may come from a pane with a different size.
+    this.setZoom(v.zoom);
   }
 
   private updateViewBox(): void {
@@ -223,6 +228,13 @@ export class CanvasController {
   }
 
   screenToSVG(clientX: number, clientY: number): Point {
+    // Match the painted canvas, including any centering that SVG applies when
+    // the viewport and the saved viewBox have different aspect ratios.
+    const matrix = this.svgCanvas.getScreenCTM();
+    if (matrix) {
+      const p = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+      if (Number.isFinite(p.x) && Number.isFinite(p.y)) return { x: p.x, y: p.y };
+    }
     const rect = this.svgCanvas.getBoundingClientRect();
     return {
       x: this.viewBox.x + (clientX - rect.left) / this.zoom,

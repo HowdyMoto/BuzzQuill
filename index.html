@@ -562,11 +562,7 @@
                  segments meet. Shown/driven by ui/markers.ts for cornered shapes. -->
             <div class="appearance-row" id="prop-join-row" style="display:none">
               <span class="appearance-label" title="Corner join">Corners</span>
-              <div class="stroke-seg" id="prop-join-buttons">
-                <button data-join="miter" title="Miter — sharp, pointed corners (extremely sharp angles auto-flatten)"><span>Miter</span></button>
-                <button data-join="round" title="Round — rounded corners"><span>Round</span></button>
-                <button data-join="bevel" title="Bevel — flattened corners"><span>Bevel</span></button>
-              </div>
+              <button id="prop-join-picker" type="button" aria-label="Corner style"></button>
             </div>
 
             <!-- Arrowheads / markers (lines & open paths) — a stroke property, so it

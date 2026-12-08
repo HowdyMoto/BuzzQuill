@@ -41,3 +41,46 @@ test('marquee selects frame contents and groups without editing history, includi
   expect(await page.evaluate(() => (window as any).state.exportHistory())).toEqual(initialHistory);
   expect(errors).toEqual([]);
 });
+
+test('marquee stays under the pointer when the rendered viewport is letterboxed', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!(window as any).state);
+  await page.evaluate(async svg => {
+    const { loadDocumentSVG } = await import('/src/ui/project-file.ts');
+    loadDocumentSVG((window as any).state, svg);
+  }, artwork);
+  await page.keyboard.press('Control+0');
+  // Change the canvas aspect ratio without updating the saved viewBox.
+  await page.locator('#svg-canvas').evaluate(el => { el.style.height = '65%'; });
+  const [start, end] = await page.evaluate(() => {
+    const matrix = document.querySelector<SVGGElement>('#drawing-layer')!.getScreenCTM()!;
+    return [[10, 10], [45, 45]].map(([x, y]) => {
+      const p = new DOMPoint(x, y).matrixTransform(matrix);
+      return { x: p.x, y: p.y };
+    });
+  });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  const marquee = await page.locator('#marquee-rect').boundingBox();
+  expect(marquee).not.toBeNull();
+  expect(Math.abs(marquee!.x - start.x)).toBeLessThan(1);
+  expect(Math.abs(marquee!.y - start.y)).toBeLessThan(1);
+  expect(Math.abs(marquee!.x + marquee!.width - end.x)).toBeLessThan(1);
+  expect(Math.abs(marquee!.y + marquee!.height - end.y)).toBeLessThan(1);
+  await page.mouse.up();
+  expect(await page.evaluate(() => (window as any).state.selectedShapeIds)).toEqual(['left']);
+
+  const cursor = { x: Math.floor(end.x), y: Math.floor(end.y) };
+  await page.mouse.move(cursor.x, cursor.y);
+  const underCursor = () => page.evaluate(({ x, y }) => {
+    const matrix = document.querySelector<SVGSVGElement>('#svg-canvas')!.getScreenCTM()!.inverse();
+    const p = new DOMPoint(x, y).matrixTransform(matrix);
+    return { x: p.x, y: p.y };
+  }, cursor);
+  const beforeZoom = await underCursor();
+  const beforeBox = await page.locator('#svg-canvas').getAttribute('viewBox');
+  await page.mouse.wheel(0, -100);
+  await expect(page.locator('#svg-canvas')).not.toHaveAttribute('viewBox', beforeBox!);
+  await expect.poll(underCursor).toEqual({ x: expect.closeTo(beforeZoom.x, 3), y: expect.closeTo(beforeZoom.y, 3) });
+});

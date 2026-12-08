@@ -22,7 +22,7 @@ import {
 } from './boolean';
 import { markerPieces } from './marker-geometry';
 import { transformPathData } from './path-model';
-import { shapeToClosedPathD } from './stroke-align';
+import { strokeAlignmentRegion } from './stroke-align';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -152,11 +152,12 @@ function strokeInk(el: SVGElement, type: ShapeData['type'], boundary?: Element |
   // the shape (inside), clipped to everything else (outside, no fill), or painted
   // UNDER the fill so the fill hid its inner half (outside, with a fill).
   const align = el.getAttribute('data-stroke-align');
-  const shapeD = align === 'inside' || align === 'outside' ? shapeToClosedPathD(el, type) : null;
+  const region = align === 'inside' || align === 'outside' ? strokeAlignmentRegion(el, type, align, width / 2) : null;
+  const shapeD = region?.d;
   const cut = (d: string, op: BooleanOp): string => (shapeD ? (computeBoolean([d, shapeD], op)[0] ?? '') : d);
   let markerOp: BooleanOp | null = null; // a clip on the element cut its markers too
   let under = false;                      // the outline belongs beneath the fill body
-  if (shapeD && align === 'inside') { strokeD = cut(strokeD, 'intersect'); markerOp = 'intersect'; }
+  if (shapeD && (align === 'inside' || region.directional)) { strokeD = cut(strokeD, 'intersect'); markerOp = 'intersect'; }
   else if (shapeD && clip?.includes('sa-clip-')) { strokeD = cut(strokeD, 'subtract'); markerOp = 'subtract'; }
   else if (shapeD) {
     // Only an opaque fill truly hid the inner half; through a translucent one it
