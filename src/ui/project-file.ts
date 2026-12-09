@@ -176,7 +176,7 @@ async function pdfChoiceOrNull(): Promise<PdfImportChoice | null> {
  * we drop the leftover blank default. A PDF isn't a writable BuzzQuill file, so
  * there's no handle to save back to.
  */
-async function importPdfInto(state: AppState, file: File, choice: PdfImportChoice): Promise<void> {
+async function importPdfInto(state: AppState, file: File, choice: PdfImportChoice): Promise<boolean> {
   const defaultFrameId = state.artboards[0]?.id ?? null;
   const { runPdfImport } = await import('./import-pdf-vector');
   await runPdfImport(state, file, choice);
@@ -184,6 +184,7 @@ async function importPdfInto(state: AppState, file: File, choice: PdfImportChoic
     state.removeShape(defaultFrameId); // page frames were added beside the empty default — remove it
   }
   adoptSource(null, file.name.replace(/\.pdf$/i, ''), true); // the PDF on disk re-imports to this
+  return true;
 }
 
 /** Build a prompt-free loader for a PDF from anywhere (a handle, a Drive download).
@@ -201,8 +202,9 @@ export async function pendingFromHandle(handle: FileSystemFileHandle): Promise<P
     const pending = await pendingFromPdfFile(await handle.getFile());
     if (!pending) return null;
     return { name: pending.name, load: async (state) => {
-      await pending.load(state);
-      await rememberRecentFile(handle);
+      const loaded = await pending.load(state);
+      if (loaded) await rememberRecentFile(handle);
+      return loaded;
     } };
   }
   return { name: handle.name, load: (s, canCommit) => openHandle(s, handle, canCommit) };
@@ -240,9 +242,10 @@ export async function pickDocumentToOpen(): Promise<PendingOpen | null> {
   return {
     name: file.name,
     load: async (s, canCommit) => {
-      if (!await loadSvgFileWithFeedback(s, file, file.name, canCommit)) return;
+      if (!await loadSvgFileWithFeedback(s, file, file.name, canCommit)) return false;
       // Can't write back without FS Access — but the file it came from is on disk.
       adoptSource(null, file.name, true);
+      return true;
     },
   };
 }
@@ -269,9 +272,10 @@ export async function openTextWithoutHandle(state: AppState, text: string, name:
 }
 
 /** Open a document directly from a handle (used by Open and Recent Files). */
-export async function openHandle(state: AppState, handle: FileSystemFileHandle, canCommit = () => true): Promise<void> {
+export async function openHandle(state: AppState, handle: FileSystemFileHandle, canCommit = () => true): Promise<boolean> {
   const file = await handle.getFile();
-  if (!await loadSvgFileWithFeedback(state, file, handle.name, canCommit)) return;
+  if (!await loadSvgFileWithFeedback(state, file, handle.name, canCommit)) return false;
   adoptSource({ kind: 'local', handle }, handle.name);
   await rememberRecentFile(handle);
+  return true;
 }

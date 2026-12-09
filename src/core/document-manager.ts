@@ -309,13 +309,12 @@ export class DocumentManager {
     this.activeId = id;
     this.loadTabIntoState(this.active); // clearAll → blank doc, sets the display name
     this.state.markClean(); // a fresh empty tab has nothing to save (matches File ▸ New)
-    this.centerOnArtboards(); // a new blank doc has no saved view — centre its frame
+    this.fitActiveDocument(); // a new blank doc has no saved view — centre its frame
     this.onChange();
   }
 
-  /** Fit + centre the view on the document's frame(s). Used when a brand-new blank
-   *  document is created (it has no saved viewport of its own to restore). */
-  private centerOnArtboards(): void {
+  /** Fit the active document's frames when it has no saved viewport to restore. */
+  fitActiveDocument(): void {
     const abs = this.state.artboards;
     if (!abs.length) { this.canvas.fitToWindow(); return; }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -343,8 +342,9 @@ export class DocumentManager {
       this.loadTabIntoState(this.active); // blank the live state for the new tab
     }
     const openingId = this.activeId, version = this.state.contentVersion;
-    await pending.load(this.state, () => this.activeId === openingId && this.state.contentVersion === version);
-    if (this.activeId !== openingId) return;       // loads content; sets project name + file handle
+    const loaded = await pending.load(this.state, () => this.activeId === openingId && this.state.contentVersion === version);
+    if (!loaded || this.activeId !== openingId) return;
+    this.fitActiveDocument();
     this.active.title = this.currentTitle();
     this.active.dirty = this.state.dirty; // a freshly-loaded document is clean
     this.syncProjectName();
@@ -421,7 +421,7 @@ export class DocumentManager {
     this.saveActiveIntoTab();
     this.activeId = id;
     this.loadTabIntoState(target); // atomically loads content + identity + display name
-    if (!target.view) this.centerOnArtboards();
+    if (!target.view) this.fitActiveDocument();
     // Asset ids are document-scoped, so a style focused in the outgoing document
     // must not stay open — it would edit whatever asset shares that id here.
     this.host.clearFocusedStyle();
@@ -449,7 +449,7 @@ export class DocumentManager {
       this.activeId = blank.id;
       this.loadTabIntoState(blank); // clearAll → blank doc, resets identity + display name
       this.state.markClean();       // a fresh empty tab has nothing to save
-      this.centerOnArtboards();     // fresh blank doc — centre its frame
+      this.fitActiveDocument();     // fresh blank doc — centre its frame
       this.onChange();
       return true;
     }

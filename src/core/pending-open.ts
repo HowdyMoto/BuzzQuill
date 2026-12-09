@@ -8,7 +8,7 @@ import type { AppState } from './state';
 export interface PendingOpen {
   /** File name, used to title a freshly-created tab before content loads. */
   name: string;
-  /** Load the picked document into `state` (no further prompts). */
-  load: (state: AppState, canCommit?: () => boolean) => Promise<void>;
+  /** Load the picked document into `state` and report whether it committed. */
+  load: (state: AppState, canCommit?: () => boolean) => Promise<boolean>;
 }
 

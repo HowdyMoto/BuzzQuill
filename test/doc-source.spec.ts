@@ -115,3 +115,35 @@ test('no account or cloud chrome; local-file chrome stays', async ({ page }) => 
   // The command palette carries no account commands either.
   await expect(page.locator('button[data-action^="account."]')).toHaveCount(0);
 });
+
+test('File Open fits distant artwork and keeps the previous tab’s view', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => {
+    const files = [[12000, -8000], [-24000, 14000]].map(([x, y], index) => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} 300 200"><rect id="open-art-${index}" x="${x + 80}" y="${y + 60}" width="100" height="60" fill="#39f"/></svg>`;
+      const file = new File([svg], `distant-${index}.svg`, { type: 'image/svg+xml' });
+      return { name: file.name, kind: 'file', getFile: async () => file };
+    });
+    Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: async () => [files.shift()] });
+  });
+  const canvas = page.locator('#svg-canvas');
+  const visibleArtwork = async (index: number) => {
+    const shape = page.locator(`#drawing-layer #open-art-${index}`);
+    await expect(shape).toBeInViewport();
+    const [art, pane] = await Promise.all([shape.boundingBox(), canvas.boundingBox()]);
+    expect(art!.x).toBeGreaterThan(pane!.x);
+    expect(art!.y).toBeGreaterThan(pane!.y);
+    expect(art!.x + art!.width).toBeLessThan(pane!.x + pane!.width);
+    expect(art!.y + art!.height).toBeLessThan(pane!.y + pane!.height);
+  };
+
+  await page.keyboard.press('Control+o');
+  await visibleArtwork(0);
+  await page.locator('#zoom-select').selectOption('0.5');
+  const savedView = await canvas.getAttribute('viewBox');
+
+  await page.keyboard.press('Control+o');
+  await visibleArtwork(1);
+  await page.locator('.doc-tab').filter({ hasText: 'distant-0' }).click();
+  await expect(canvas).toHaveAttribute('viewBox', savedView!);
+});
