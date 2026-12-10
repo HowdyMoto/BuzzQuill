@@ -145,9 +145,10 @@ async function pendingFromDrive(id: string): Promise<PendingOpen | null> {
   return {
     name: meta.name,
     load: async (state, canCommit) => {
-      if (!await loadSvgFileWithFeedback(state, blob, meta.name, canCommit)) return;
+      if (!await loadSvgFileWithFeedback(state, blob, meta.name, canCommit)) return false;
       adoptSource({ kind: 'drive', fileId: meta.id, name: meta.name, modifiedTime: meta.modifiedTime }, meta.name);
       rememberDriveFile({ id: meta.id, name: meta.name });
+      return true;
     },
   };
 }

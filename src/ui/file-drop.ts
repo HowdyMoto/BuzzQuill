@@ -246,7 +246,10 @@ async function openFileAsNewDocument(state: AppState, docs: DocumentManager, fil
     }
     // Name the TAB, not just the document: openTextWithoutHandle sets the project
     // name, but the tab keeps whatever newTab() minted ("Untitled 2") until told.
-    if (docs.activeId === owner) docs.renameTab(owner, file.name);
+    if (docs.activeId === owner) {
+      docs.fitActiveDocument();
+      docs.renameTab(owner, file.name);
+    }
   } catch (err) {
     showToast(`Couldn’t open “${file.name}”: ${err instanceof Error ? err.message : String(err)}`);
   }

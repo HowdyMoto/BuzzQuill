@@ -651,7 +651,11 @@ if (launchQueue) {
   launchQueue.setConsumer((params) => {
     const handle = params.files?.[0];
     if (handle && confirmDiscard(state)) {
-      openHandle(state, handle).catch((err) => {
+      const owner = docs.activeId, version = state.contentVersion;
+      const canCommit = () => docs.activeId === owner && state.contentVersion === version;
+      openHandle(state, handle, canCommit).then((loaded) => {
+        if (loaded && docs.activeId === owner) docs.fitActiveDocument();
+      }).catch((err) => {
         alert('Failed to open file: ' + (err instanceof Error ? err.message : String(err)));
       });
     }

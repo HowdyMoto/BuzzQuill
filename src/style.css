@@ -125,6 +125,8 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   flex-shrink: 0;
   z-index: var(--z-chrome);
 }
+/* An open menu takes precedence over contextual tools floating on the canvas. */
+#menu-bar:has(.menu-dropdown.open) { z-index: calc(var(--z-floating) + 1); }
 /* Right-aligned chrome cluster (split toggle + Discord) in the menu bar. */
 #menu-chrome { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 #menu-chrome #chrome-actions { margin-left: 0; padding-left: 0; }
