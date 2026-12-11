@@ -273,12 +273,9 @@ export function parsePath(d: string, mergeEps: number = MERGE_EPS): PathModel {
   return { subpaths };
 }
 
-function f(n: number): string {
-  const r = Math.round(n * 1e4) / 1e4;
-  return String(r === 0 ? 0 : r);
-}
-
-export function serializePath(model: PathModel): string {
+export function serializePath(model: PathModel, precision = 4): string {
+  const factor = 10 ** precision;
+  const f = (n: number): string => { const r = Math.round(n * factor) / factor; return String(r === 0 ? 0 : r); };
   const parts: string[] = [];
   for (const sp of model.subpaths) {
     if (sp.anchors.length === 0) continue;

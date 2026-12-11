@@ -167,7 +167,7 @@ export function updateSelectionOverlay(state: AppState, selectionLayer: SVGGElem
   if (marquee) selectionLayer.appendChild(marquee);
 
   // While node-editing a path, the node overlay owns the display.
-  if (state.editingPathId) return;
+  if (state.editingPathId || state.sharedPathEdit) return;
   // The Crop tool draws its own session chrome; don't fight it with handles.
   if (state.currentTool === 'crop') return;
 

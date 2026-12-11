@@ -12,6 +12,7 @@ import { setupSplitView, updateSplitView } from './ui/split-view';
 import { showToast } from './ui/toast';
 import { SelectTool } from './tools/select';
 import { NodeEditTool } from './tools/node-edit';
+import { SharedPointsTool } from './tools/shared-points';
 import { RectTool } from './tools/rect';
 import { EllipseTool } from './tools/ellipse';
 import { LineTool } from './tools/line';
@@ -116,6 +117,7 @@ type ToolCtor = new (state: AppState, canvas: CanvasController, svgCanvas: SVGSV
 const TOOL_DEFS: Record<ToolName, { label: string; ctor: ToolCtor }> = {
   select: { label: 'Selection Tool', ctor: SelectTool },
   directSelect: { label: 'Direct Selection Tool', ctor: NodeEditTool },
+  sharedPoints: { label: 'Edit shared points', ctor: SharedPointsTool },
   rect: { label: 'Rectangle Tool', ctor: RectTool },
   ellipse: { label: 'Ellipse Tool', ctor: EllipseTool },
   line: { label: 'Line Tool', ctor: LineTool },
@@ -349,6 +351,7 @@ document.querySelectorAll('.panel-header').forEach(header => {
 // Keyboard shortcuts
 let prevToolBeforeSpace: ToolName | null = null;
 let nodeReturnBeforeSpace: ToolName | null = null;
+let sharedBeforeSpace: { ids: string[]; selected: number[] } | null = null;
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
   const target = e.target as HTMLElement;
@@ -356,6 +359,10 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   // A panel that already handled this key (e.g. Delete on a focused Library row)
   // must not also trigger the global editor shortcut for it.
   if (e.defaultPrevented) return;
+  if (state.currentTool === 'sharedPoints') {
+    activeTool.onKeyDown?.(e);
+    if (e.defaultPrevented) return;
+  }
 
   // Spring-loaded pan: holding Space temporarily switches to the Hand tool and
   // restores the previous tool on keyup (handled below). Stateful, so bespoke.
@@ -369,6 +376,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (state.currentTool !== 'hand') {
       prevToolBeforeSpace = state.currentTool;
       nodeReturnBeforeSpace = state.nodeEditReturnTool; // leaving the node tool clears it
+      sharedBeforeSpace = state.sharedPathEdit ? { ids: [...state.selectedShapeIds], selected: [...state.sharedPathEdit.selected] } : null;
       setTool('hand');
     }
     return;
@@ -404,6 +412,11 @@ function endSpacePan(): void {
     // left the node tool active once the edit ended, where a press only selects.
     state.nodeEditReturnTool = nodeReturnBeforeSpace;
     setTool(prevToolBeforeSpace);
+    if (sharedBeforeSpace && state.sharedPathEdit && sharedBeforeSpace.ids.join(',') === state.selectedShapeIds.join(',')) {
+      state.sharedPathEdit.selected = new Set(sharedBeforeSpace.selected.filter(i => i < state.sharedPathEdit!.anchors.length));
+      state.refreshSharedPathEdit();
+    }
+    sharedBeforeSpace = null;
     prevToolBeforeSpace = null;
     // The selection may have changed mid-pan, leaving no edit to reopen: go back now.
     if (nodeReturnBeforeSpace && !state.editingPathId) setTool(nodeReturnBeforeSpace);

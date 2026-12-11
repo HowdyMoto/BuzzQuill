@@ -4,7 +4,7 @@ import { POINT_MODES_ATTR, writePointModes } from './path-point-modes';
 import type { ToolName, ShapeData, HistoryEntry, ShapeStyle, Artboard, SymbolDef, GradientDef, GradientStop, PatternDef, ObjectShadow, AppearanceLayer, FrameGrid, Point, ExportTarget } from './types';
 import { sanitizeSvgMarkup } from './svg-sanitize';
 import { PathEditSession } from './path-edit';
-import { serializePath } from './path-model';
+import { serializePath, type AnchorType } from './path-model';
 import { History, type HistorySnapshot } from './history';
 import { PaintRegistry } from './paint-registry';
 import { ClipboardManager, type ClipboardHost } from './clipboard';
@@ -17,6 +17,7 @@ import { RepeatManager, type RepeatHost, type RepeatConfig } from './repeat';
 import { PathfinderManager, type PathfinderHost } from './pathfinder';
 import { CornerManager, type CornerHost } from './corners';
 import { PathJoinManager, type PathJoinHost } from './path-join';
+import { SharedPathEdit } from './shared-path-edit';
 import { PathDirectionManager, type PathDirectionHost, type ReverseResult } from './path-direction';
 import { LayerManager, type LayerHost } from './layers';
 import {
@@ -144,6 +145,50 @@ export class AppState {
   // anchors are being edited; shared by the tools, overlay, and Properties panel.
   editingPathId: string | null = null;
   pathEdit: PathEditSession | null = null;
+  sharedPathEdit: SharedPathEdit | null = null;
+  sharedPointTolerance = 1;
+  sharedPointReferenceId: string | null = null;
+
+  canEditSharedPoints(): boolean {
+    return this.selectedShapeIds.length > 1 && this.selectedShapeIds.every(id => {
+      const shape = this.findShapeById(id);
+      return shape?.type === 'path' && !isLockedEl(shape.element) && this.isVisibleForPointEditing(shape.element);
+    });
+  }
+
+  beginSharedPathEdit(): boolean {
+    if (!this.canEditSharedPoints()) return false;
+    const session = new SharedPathEdit(this.selectedShapeIds.map(id => this.findShapeById(id)!.element as SVGPathElement), this.drawingLayer, this.sharedPointTolerance);
+    if (session.entries.length !== this.selectedShapeIds.length) return false;
+    if (this.sharedPointReferenceId && this.selectedShapeIds.includes(this.sharedPointReferenceId)) session.referenceId = this.sharedPointReferenceId;
+    this.sharedPathEdit = session;
+    this.notify();
+    return true;
+  }
+
+  refreshSharedPathEdit(): void { this.notify(); }
+  setSharedPointType(type: AnchorType): void {
+    if (this.interactive || !this.sharedPathEdit) return;
+    if (this.sharedPathEdit.setSelectedType(type)) this.saveHistory();
+    this.notify();
+  }
+  setSharedPointTolerance(value: number): void {
+    if (!Number.isFinite(value) || value < 0 || value > 100 || this.interactive) return;
+    this.sharedPointTolerance = value;
+    this.sharedPathEdit?.setTolerance(value);
+    this.notify();
+  }
+  setSharedPointReference(id: string): void {
+    if (!this.sharedPathEdit?.entries.some(e => e.el.id === id) || this.interactive) return;
+    this.sharedPointReferenceId = id;
+    this.sharedPathEdit.referenceId = id;
+    this.notify();
+  }
+  matchSharedPoints(): void {
+    if (this.interactive || !this.sharedPathEdit) return;
+    if (this.sharedPathEdit.matchSelected()) this.saveHistory();
+    this.notify();
+  }
   /** The mask whose CUTTER shape is being edited, if any. Pure editor state (never
    *  serialized): while set, rebuildShapesFromDOM models that mask's clipPath child
    *  as an editable node, so its shape can be tweaked with the clip staying live. The
@@ -1244,6 +1289,11 @@ export class AppState {
 
   private notify(): void {
     if (this.notifyDepth > 0) { this.notifyPending = true; return; }
+    if (this.sharedPathEdit && !this.sharedPathEdit.valid(this.selectedShapeIds)) {
+      this.sharedPathEdit = null;
+      this.interactive = false;
+      if (this.currentTool === 'sharedPoints') this.requestTool?.('select');
+    }
     // A point-edit session belongs to exactly one selected, live geometry source.
     // Selection writers include managers, imports, paste and document/history
     // restores; reconcile here so no entry path can leave stale node chrome/tools.
@@ -1795,8 +1845,7 @@ export class AppState {
    *  not a layer: it is named after its frame (`frameclip-N`), so a copy's clip
    *  follows the copy's own id instead of taking a `shape-N` id that rebuild then
    *  finds in the DOM but not in the model. Call after the container has its new id. */
-  private reIdGroupChildren(groupEl: SVGElement, idMap?: Map<string, string>): void {
-    const map = idMap ?? new Map<string, string>();
+  private reIdGroupChildren(groupEl: SVGElement): void {
     const isFrame = groupEl.hasAttribute('data-frame');
     for (let i = 0; i < groupEl.children.length; i++) {
       const child = groupEl.children[i] as SVGElement;
@@ -1805,13 +1854,12 @@ export class AppState {
         continue;
       }
       if (child.id) {
-        const oldId = child.id; child.id = this.nextId(); map.set(oldId, child.id);
+        child.id = this.nextId();
       }
       if (child.tagName.toLowerCase() === 'g') {
-        this.reIdGroupChildren(child, map);
+        this.reIdGroupChildren(child);
       }
     }
-    if (!idMap) remapFrameExportSources(groupEl, map);
   }
 
   /** Record the current document as an undo step. Delegates the navigation
@@ -3363,4 +3411,3 @@ export class AppState {
     this.notify();
   }
 }
-import { remapFrameExportSources } from './svg-refs';

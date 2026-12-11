@@ -318,6 +318,7 @@ export const COMMANDS: Command[] = [
     // Ends within ~2 screen pixels merge into one point; further apart, a straight segment joins them.
     run: (c) => { if (!c.state.joinPaths(2 / c.canvas.getZoom())) showToast('Nothing to join — select one or two open paths, or two end points.'); },
   },
+  { id: 'path.edit-shared-points', label: 'Edit shared points', kind: 'action', enabled: c => c.state.canEditSharedPoints(), run: c => c.setTool('sharedPoints') },
   { id: 'path.break-segment', label: 'Break segment', kind: 'action',
     enabled: (c) => !!c.state.editingPathId && !!c.state.pathEdit?.canBreakSelectedSegment(),
     run: (c) => { if (c.state.pathEdit?.breakSelectedSegment()) c.state.commitPathEdit(); } },
@@ -419,7 +420,8 @@ export const COMMANDS: Command[] = [
 
   // ---- Tools ----
   { id: 'tool.select', label: 'Selection Tool', kind: 'tool', accel: 'V', run: (c) => c.setTool('select') },
-  { id: 'tool.direct-select', label: 'Direct Selection Tool', kind: 'tool', accel: 'A', run: (c) => c.setTool('directSelect') },
+  { id: 'tool.direct-select', label: 'Direct Selection Tool', kind: 'tool', accel: 'A',
+    run: (c) => c.setTool(c.state.canEditSharedPoints() ? 'sharedPoints' : 'directSelect') },
   { id: 'tool.shape-builder', label: 'Shape Builder Tool', kind: 'tool', accel: 'Shift+M', run: (c) => c.setTool('shapeBuilder') },
   { id: 'tool.rect', label: 'Rectangle Tool', kind: 'tool', accel: 'M', run: (c) => c.setTool('rect') },
   { id: 'tool.ellipse', label: 'Ellipse Tool', kind: 'tool', accel: 'L', run: (c) => c.setTool('ellipse') },
@@ -481,7 +483,7 @@ export const MENU_BAR: MenuDef[] = [
   ] },
   { title: 'Path', items: [
     'path.unite', 'path.subtract', 'path.intersect', 'path.exclude', 'path.divide', '---',
-    'path.join', 'path.break-segment', 'path.extract-segment', 'path.reverse', 'path.round-corners', 'path.smooth', '---',
+    'path.edit-shared-points', 'path.join', 'path.break-segment', 'path.extract-segment', 'path.reverse', 'path.round-corners', 'path.smooth', '---',
     'path.outline-stroke', 'path.outline-text', 'path.offset', 'path.type-on-path', '---',
     'path.trace-image', '---',
     'path.flatten',

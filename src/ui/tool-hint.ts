@@ -245,6 +245,7 @@ function directionHints(s: AppState): HintChip[] {
 const TOOL_HINTS: Record<ToolName, (s: AppState) => HintChip[]> = {
   select: selectHints,
   directSelect: nodeHints,
+  sharedPoints: s => [chip('Drag', 'move shared points'), chip('Shift', 'add to selection'), chip('Handles', s.sharedPathEdit?.selectionType() === 'smooth' ? 'stay aligned' : 'follow point mode'), chip('Esc', 'done')],
   rect: (s) => atRest('rect', s),
   ellipse: (s) => atRest('ellipse', s),
   line: (s) => atRest('line', s),

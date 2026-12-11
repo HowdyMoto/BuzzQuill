@@ -13,6 +13,23 @@ async function setup(page: Page) {
   });
 }
 
+test('saved frames skip retired GLB targets and retain their supported exports', async ({ page }) => {
+  await setup(page);
+  const formats = await page.evaluate(() => {
+    const state = (window as any).state;
+    const frame = document.getElementById(state.artboards[0].id)!;
+    const retired = { format: 'glb', name: 'old-model', scale: 1 };
+    const png = { format: 'png', name: 'thumbnail', scale: 2 };
+    frame.setAttribute('data-export-targets', JSON.stringify([retired, png]));
+    const mixed = state.getFrameExportTargets(frame.id);
+    frame.setAttribute('data-export-targets', JSON.stringify([retired]));
+    const fallback = state.getFrameExportTargets(frame.id);
+    return { mixed, fallback };
+  });
+  expect(formats.mixed).toEqual([expect.objectContaining({ format: 'png', name: 'thumbnail', scale: 2 })]);
+  expect(formats.fallback).toEqual([expect.objectContaining({ format: 'svg', scale: 1 })]);
+});
+
 test('rename commits without swallowing the next disclosure or format click', async ({ page }) => {
   await setup(page);
   const target = page.locator('.fp-target-wrap').first();

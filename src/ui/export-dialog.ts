@@ -1,6 +1,4 @@
 import { portableSvg, pinAssets } from '../core/raster-assets';
-import { captureGlbSnapshot, type GlbSnapshot } from '../core/glb-source';
-import { frameGlbOptions } from '../core/glb-options';
 import type { AppState } from '../core/state';
 import type { ExportFormat, Artboard, ExportTarget } from '../core/types';
 import { bakeLayerContent } from '../core/bake';
@@ -23,7 +21,7 @@ type TextMode = 'keep' | 'outline' | 'embed';
 type ExportSize = { mode: 'scale' | 'width' | 'height'; value: number };
 
 /** Every export format except SVG rasterizes. */
-type RasterFormat = Exclude<ExportFormat, 'svg' | 'glb'>;
+type RasterFormat = Exclude<ExportFormat, 'svg'>;
 const MIME: Record<RasterFormat, RasterMime> = {
   png: 'image/png', jpg: 'image/jpeg', bmp: 'image/bmp', gif: 'image/gif', tiff: 'image/tiff',
 };
@@ -43,7 +41,6 @@ export async function exportArtboardToFile(state: AppState, ab: Artboard): Promi
 }
 
 const FILE_TYPES: Record<ExportFormat, { description: string; accept: Record<string, string[]> }> = {
-  glb: { description: '3D GLB model', accept: { 'model/gltf-binary': ['.glb'] } },
   svg: { description: 'SVG Image', accept: { 'image/svg+xml': ['.svg'] } },
   png: { description: 'PNG Image', accept: { 'image/png': ['.png'] } },
   jpg: { description: 'JPEG Image', accept: { 'image/jpeg': ['.jpg'] } },
@@ -89,8 +86,7 @@ interface TargetSnapshot {
   fonts: EmbeddedFont[];
   namespaces: string;
 }
-function captureTarget(state: AppState, ab: Artboard, t: ExportTarget, drawings: Map<boolean, { content: string; warnings: string[] }>): TargetSnapshot | undefined {
-  if (t.format === 'glb') return undefined;
+function captureTarget(state: AppState, ab: Artboard, t: ExportTarget, drawings: Map<boolean, { content: string; warnings: string[] }>): TargetSnapshot {
   const bake = t.bake ?? state.bakeTransformsOnExport;
   let drawing = drawings.get(bake);
   if (!drawing) { drawing = layerContent(state, bake); drawings.set(bake, drawing); }
@@ -98,20 +94,11 @@ function captureTarget(state: AppState, ab: Artboard, t: ExportTarget, drawings:
     textMode: t.format === 'svg' ? (t.textMode ?? state.textExportMode) : 'embed' };
 }
 async function buildTargetFile(
-  frameAb: Artboard, t: ExportTarget, captured: TargetSnapshot | undefined,
+  frameAb: Artboard, t: ExportTarget, captured: TargetSnapshot,
   cache: Map<string, { drawingSvg: string; defsBlock: string; warnings: string[] }>,
-  glbSnapshot?: GlbSnapshot,
 ): Promise<{ blob: Blob; filename: string; format: ExportFormat; warnings: string[] }> {
   const base = sanitizeFilename(t.name) || sanitizeFilename(frameAb.name) || 'export';
-  if (t.format === 'glb') {
-    if (!glbSnapshot) throw new Error('The 3D export snapshot is missing.');
-    const { buildGlb } = await import('../core/glb-export');
-    const model = await buildGlb(glbSnapshot, frameGlbOptions(frameAb.id, frameAb.width, t.glb));
-    try { return { blob: await model.encode(), filename: `${base}.glb`, format: 'glb', warnings: model.warnings }; }
-    finally { model.dispose(); }
-  }
   // The canvas this target covers: the frame, or the frame narrowed to its paths.
-  if (!captured) throw new Error('The export snapshot is missing.');
   const { fit, bake, textMode, drawing } = captured;
   const ab = fit.rect;
   const { w, h } = outputDims(ab, t);
@@ -230,20 +217,19 @@ export async function writeExportedFiles(files: BuiltFile[]): Promise<boolean> {
 export async function exportFrameTargets(state: AppState, ab: Artboard, targets: ExportTarget[]): Promise<boolean> {
   if (!targets.length) return false;
   const capturedTargets = structuredClone(targets);
-  const snapshot = capturedTargets.some(t => t.format === 'glb') ? captureGlbSnapshot(state) : undefined;
   const releases: (() => void)[] = [];
   try {
     const drawings = new Map<boolean, { content: string; warnings: string[] }>();
     const jobs = capturedTargets.map(t => ({ t, ab: { ...ab }, captured: captureTarget(state, ab, t, drawings) }));
-    for (const job of jobs) if (job.captured) releases.push(pinAssets(job.captured.drawing.content + job.captured.defs));
+    for (const job of jobs) releases.push(pinAssets(job.captured.drawing.content + job.captured.defs));
     const cache = new Map<string, { drawingSvg: string; defsBlock: string; warnings: string[] }>();
     const files: BuiltFile[] = [];
-    for (const job of jobs) files.push(await buildTargetFile(job.ab, job.t, job.captured, cache, snapshot));
+    for (const job of jobs) files.push(await buildTargetFile(job.ab, job.t, job.captured, cache));
     return await writeExportedFiles(files);
   } catch (err) {
     alert('Export failed: ' + (err instanceof Error ? err.message : String(err)));
     return false;
-  } finally { snapshot?.release?.(); releases.forEach(release => release()); }
+  } finally { releases.forEach(release => release()); }
 }
 
 /** Export EVERY frame in one action, each producing its OWN configured export targets
@@ -253,20 +239,19 @@ export async function exportAllFrames(state: AppState): Promise<boolean> {
   const frames = state.framesInPageOrder;
   if (!frames.length) { showToast('No frames to export.'); return false; }
   const jobs = frames.flatMap(ab => state.getFrameExportTargets(ab.id).map(t => ({ ab: { ...ab }, t: structuredClone(t) })));
-  const snapshot = jobs.some(job => job.t.format === 'glb') ? captureGlbSnapshot(state) : undefined;
   const releases: (() => void)[] = [];
   try {
     const drawings = new Map<boolean, { content: string; warnings: string[] }>();
     const prepared = jobs.map(job => ({ ...job, captured: captureTarget(state, job.ab, job.t, drawings) }));
-    for (const job of prepared) if (job.captured) releases.push(pinAssets(job.captured.drawing.content + job.captured.defs));
+    for (const job of prepared) releases.push(pinAssets(job.captured.drawing.content + job.captured.defs));
     const cache = new Map<string, { drawingSvg: string; defsBlock: string; warnings: string[] }>();
     const files: BuiltFile[] = [];
-    for (const { ab, t, captured } of prepared) files.push(await buildTargetFile(ab, t, captured, cache, snapshot));
+    for (const { ab, t, captured } of prepared) files.push(await buildTargetFile(ab, t, captured, cache));
     return await writeExportedFiles(files);
   } catch (err) {
     alert('Export failed: ' + (err instanceof Error ? err.message : String(err)));
     return false;
-  } finally { snapshot?.release?.(); releases.forEach(release => release()); }
+  } finally { releases.forEach(release => release()); }
 }
 
 /** Open the folder picker and remember the choice as the export destination.
@@ -365,14 +350,7 @@ export function showExportDialog(state: AppState): void {
     { value: 'bmp', label: 'BMP (.bmp)' },
     { value: 'gif', label: 'GIF (.gif)' },
     { value: 'tiff', label: 'TIFF (.tiff)' },
-    { value: 'glb', label: 'GLB 3D model (.glb)' },
   ]);
-  formatSelect.addEventListener('change', () => {
-    if (formatSelect.value !== 'glb') return;
-    const snapshot = captureGlbSnapshot(state);
-    close();
-    void import('./glb-dialog').then(m => m.showGlbDialog(state, snapshot)).catch(error => { snapshot.release?.(); showToast(`3D export could not load: ${String(error)}`); });
-  });
   body.appendChild(createField('Format', formatSelect));
 
   // Size (raster only) — a scale multiplier, or an exact output width or

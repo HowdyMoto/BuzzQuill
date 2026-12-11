@@ -209,7 +209,15 @@ function buildPopover(ctx: CommandContext, getZoom: () => number): void {
   join.addEventListener('click', () => { state.joinPaths(2 / getZoom()); });
   el.appendChild(join);
 
-  updateOverflow = addPathOverflow(el, ctx, [...OPS.map(op => `path.${op}`), 'path.join']);
+  const shared = document.createElement('button');
+  shared.id = 'pf-pop-shared';
+  shared.className = 'pf-pop-text';
+  shared.textContent = 'Edit shared points';
+  shared.title = 'Move coincident anchors together across the selected paths. Shared curves stay aligned.';
+  shared.addEventListener('click', () => state.requestTool?.('sharedPoints'));
+  el.appendChild(shared);
+
+  updateOverflow = addPathOverflow(el, ctx, [...OPS.map(op => `path.${op}`), 'path.join', 'path.edit-shared-points']);
   document.body.appendChild(el);
   popover = el;
 }
@@ -224,6 +232,7 @@ export function updatePathfinderPopover(state: AppState): void {
   if (!pop) return;
 
   const bool = canBoolean(state);
+  const shared = state.canEditSharedPoints();
   const mask = canMask(state);
   const join = state.selectedShapeIds.length === 2 && state.canJoinPaths();
   const isolated = state.activeGroupId ? state.findShapeById(state.activeGroupId) : null;
@@ -232,7 +241,7 @@ export function updatePathfinderPopover(state: AppState): void {
     && !state.editingPathId
     && state.selectedShapeIds.length >= 2
     && isolated?.type !== 'boolean'; // inside a live boolean its operands are spoken for
-  if (!show || !(updateOverflow() || bool || mask || join)) {
+  if (!show || !(updateOverflow() || bool || mask || join || shared)) {
     hideContextPopover(pop, state); clearMaskHint(); return;
   }
 
@@ -249,6 +258,7 @@ export function updatePathfinderPopover(state: AppState): void {
   setDisp('#pf-pop-mask', mask);
   setDisp('[data-pf-joinsep]', join && (bool || mask));
   setDisp('#pf-pop-join', join);
+  setDisp('#pf-pop-shared', shared);
   pop.classList.toggle('join-first', join); // two open strokes: Join before the booleans
 
   const rc = selectionUnionRect(state);
