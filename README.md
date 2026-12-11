@@ -43,10 +43,10 @@ Disconnect. Use browser site-data controls to clear them on a shared computer.
 ## Features
 
 - Paths, geometric shapes, text, images, layers, groups, symbols and frames.
+- Shared-point editing: select overlapping paths and press **A** (or choose **Edit shared points**). Adjust **Tolerance** to find nearby anchors (default 1 SVG unit; 0 for exact). Select points, choose the reference under **Match to**, then click **Match points and handles** to align them in one undo step. Select both ends to match an entire curve. Changing tolerance never moves artwork; ordinary point drags preserve existing offsets. Works with transformed/reversed plain paths. Choose Corner, Smooth, or Broken in the Point controls to change all selected shared anchors; Smooth keeps handles aligned and Broken lets them move independently. Different point layouts are not automatically reconciled. **Done** or **Esc** exits.
 - Gradients, patterns, strokes, shadows, clipping, masks and boolean operations.
 - Multiple document tabs, split view, undo/redo, snapping and alignment.
 - SVG and PDF import; vector and raster export; editable plain-SVG project files.
-- [3D GLB export](docs/glb-export.md) with thickness, baked artwork, and layer-driven roughness/metallic maps.
 - Local session recovery and optional Google Drive open/save.
 
 ## Build and deploy

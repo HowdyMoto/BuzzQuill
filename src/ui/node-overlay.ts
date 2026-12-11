@@ -2,6 +2,7 @@ import { pointMapperBetween } from '../core/coords';
 import { tokens } from './tokens';
 import type { AppState } from '../core/state';
 import type { SubPath } from '../core/path-model';
+import { renderSharedPoints } from './shared-points-overlay';
 
 const NS = 'http://www.w3.org/2000/svg';
 const ACCENT = tokens.selectionAccent;
@@ -65,6 +66,7 @@ function revealArrow(group: SVGGElement, sp: SubPath, spi: number,
  * them and they don't shrink to nothing when you zoom out.
  */
 export function renderNodeOverlay(state: AppState, guidesLayer: SVGGElement, zoom = 1): void {
+  renderSharedPoints(state, guidesLayer, zoom);
   // Clear any prior node overlay (leave other guides, e.g. pen preview, intact).
   guidesLayer.querySelectorAll('[data-node-overlay]').forEach(el => el.remove());
 

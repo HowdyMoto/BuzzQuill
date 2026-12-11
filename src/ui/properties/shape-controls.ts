@@ -54,12 +54,13 @@ function updateNodeRow(state: AppState): void {
   const row = document.getElementById('prop-node-row') as HTMLElement | null;
   if (!row) return;
   const session = state.pathEdit;
-  const active = !!(state.editingPathId && session && session.selected.size > 0);
+  const shared = state.sharedPathEdit;
+  const active = !!(shared?.selected.size || (state.editingPathId && session && session.selected.size > 0));
   row.style.display = active ? '' : 'none';
   if (!active) return;
   const straighten = document.getElementById('prop-node-straighten') as HTMLButtonElement | null;
-  if (straighten) straighten.disabled = !session!.canStraightenSelectedSegment();
-  const type = session!.selectionType();
+  if (straighten) straighten.disabled = !session?.canStraightenSelectedSegment();
+  const type = (shared ?? session)!.selectionType();
   for (const mode of ['corner', 'smooth', 'broken']) {
     const button = document.getElementById(`prop-node-${mode}`) as HTMLButtonElement;
     button.classList.toggle('active', type === mode);
@@ -185,6 +186,7 @@ export function setupProperties(state: AppState): void {
     ['prop-node-corner', 'corner'], ['prop-node-smooth', 'smooth'], ['prop-node-broken', 'broken'],
   ] as const) {
     document.getElementById(id)?.addEventListener('click', () => {
+      if (state.sharedPathEdit) { state.setSharedPointType(type); return; }
       if (!state.pathEdit || state.pathEdit.selected.size === 0) return;
       state.pathEdit.setSelectedType(type);
       state.commitPathEdit();

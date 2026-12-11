@@ -410,7 +410,7 @@ export class DocumentManager {
    *  A point edit is the same: it holds a shape id from the outgoing document, which
    *  the next tab's shape-N ids can collide with. */
   private endToolSession(): void {
-    if (this.state.currentTool === 'crop') this.state.requestTool?.('select');
+    if (this.state.currentTool === 'crop' || this.state.currentTool === 'sharedPoints') this.state.requestTool?.('select');
     this.state.exitPathEdit();
   }
 
