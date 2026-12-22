@@ -117,3 +117,51 @@ test('expanded export options fit the sidebar for every format', async ({ page }
     }
   }
 });
+
+test('each target states its output pixels and transparency without opening options', async ({ page }) => {
+  await setup(page);
+  const size = await page.evaluate(() => { const a = (window as any).state.artboards[0]; return { w: a.width, h: a.height }; });
+  const summary = page.locator('.fp-target-summary');
+  await expect(summary.nth(0)).toHaveText(`${size.w}×${size.h} pxTransparent`);
+  await expect(summary.nth(1)).toHaveText(`${size.w * 2}×${size.h * 2} pxTransparent`);
+  await expect(summary.nth(0).locator('.fp-target-alpha')).toHaveClass(/is-transparent/);
+
+  // The size field and the summary never disagree.
+  const field = page.locator('.fp-target-size').nth(1);
+  await field.fill('256x256');
+  await field.press('Enter');
+  await expect(summary.nth(1)).toHaveText('256×256 pxTransparent');
+
+  // A format with no alpha channel says so, instead of silently flattening.
+  const target = page.locator('.fp-target-wrap').nth(1);
+  await target.locator('.fp-target-fmt').click();
+  await page.locator('.context-menu-item').filter({ hasText: /^JPG$/ }).click();
+  await expect(summary.nth(1)).toHaveText('256×256 pxNo alpha · #FFFFFF');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(summary.nth(1)).toHaveText('256×256 pxTransparent');
+});
+
+test('a transparent target previews on light and dark; a solid one previews once', async ({ page }) => {
+  await setup(page);
+  const target = page.locator('.fp-target-wrap').nth(1);
+  await target.getByRole('button', { name: 'Export options', exact: true }).click();
+  const imgs = target.locator('.fp-preview img');
+  await expect(imgs).toHaveCount(2);
+  await expect(target.locator('.fp-preview-tile.is-light')).toHaveCount(1);
+  await expect(target.locator('.fp-preview-tile.is-dark')).toHaveCount(1);
+  await expect.poll(() => imgs.evaluateAll(els => els.every(i => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  // The preview is the real export path: its corner pixel carries the alpha.
+  const cornerAlpha = () => imgs.first().evaluate((el) => {
+    const img = el as HTMLImageElement, cv = document.createElement('canvas');
+    cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    const cx = cv.getContext('2d')!; cx.drawImage(img, 0, 0);
+    return cx.getImageData(0, 0, 1, 1).data[3];
+  });
+  expect(await cornerAlpha()).toBe(0);
+
+  await target.getByRole('switch', { name: 'Transparent background' }).click();
+  await expect(target.locator('.fp-preview-tile')).toHaveCount(1);
+  await expect(target.locator('.fp-preview-tile.is-solid')).toHaveCount(1);
+  await expect.poll(async () => (await target.locator('.fp-preview img').isVisible()) ? cornerAlpha() : -1).toBe(255);
+  await expect(target.locator('.fp-target-summary')).toHaveText(/Solid #FFFFFF$/);
+});

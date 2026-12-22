@@ -5,6 +5,7 @@ import { beginInlineRename, showContextMenu, type ContextMenuItem } from './pane
 import { showSelectionContextMenu, commandItem } from './context-menu';
 import { exportArtboardToFile } from './export-dialog';
 import { playExportSuccess } from './feedback';
+import { layerRangeIds } from './layer-range';
 import { ICON_EXPORT, ICON_EYE, ICON_EYE_OFF, ICON_LOCK, ICON_UNLOCK, getShapeIcon } from './icons';
 
 // Id of the row currently being dragged in the Layers panel (null when idle).
@@ -136,8 +137,59 @@ let firstLayerRender = true;
 let justToggledId: string | null = null;
 let justToggledExpanding = false;
 // Anchor for Shift range-select: the last row picked without Shift. Shift+click
-// selects every visible row between it and the anchor (Finder-style).
+// ranges from it to the clicked row; WHICH rows that takes is layerRangeIds' rule.
 let selectionAnchorId: string | null = null;
+// Shift-hover preview: the rows a Shift+click on the hovered row would select, so
+// the range (and whether a frame is in it) is visible BEFORE the click commits it.
+let hoverRowId: string | null = null;
+let rangePreview = new Set<string>();
+let rangePreviewBound = false;
+
+/** The rows a Shift+click on `targetId` selects, or null when there is no anchor
+ *  to range from (the click is then a plain pick). The anchor is the last
+ *  non-Shift pick in this panel — but only while it is still part of the
+ *  selection. A selection made since on the canvas replaces it; ranging from a
+ *  row the user is no longer looking at swept in whatever lay between (a frame
+ *  clicked minutes earlier, say). */
+function shiftRange(state: AppState, targetId: string): string[] | null {
+  const live = selectionAnchorId !== null && state.selectedShapeIds.includes(selectionAnchorId);
+  const anchorId = live ? selectionAnchorId : state.selectedShapeId;
+  if (!anchorId) return null;
+  const ids = layerRangeIds(
+    vRows.map(r => ({ id: r.shape.id, ancestorIds: r.ancestorIds, isFrame: r.shape.type === 'frame' })),
+    anchorId, targetId,
+  );
+  return ids.length ? ids : null;
+}
+
+/** Recompute the Shift-hover preview and paint it onto the rows on screen (rows
+ *  built later pick it up in buildRow). */
+function paintRangePreview(shiftHeld: boolean): void {
+  const ids = (shiftHeld && hoverRowId && curState) ? shiftRange(curState, hoverRowId) : null;
+  rangePreview = new Set(ids ?? []);
+  listEl?.querySelectorAll<HTMLElement>('.layer-item').forEach((li) => {
+    li.classList.toggle('range-preview', rangePreview.has(li.dataset.id ?? ''));
+  });
+}
+
+/** Bind the preview's pointer + Shift tracking once. Delegated on the list (rows
+ *  are rebuilt on every render, so per-row enter/leave would miss rebuilds under a
+ *  stationary pointer). */
+function bindRangePreview(): void {
+  if (rangePreviewBound || !listEl) return;
+  rangePreviewBound = true;
+  listEl.addEventListener('mousemove', (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('.layer-item')?.dataset.id ?? null;
+    if (id === hoverRowId && e.shiftKey === rangePreview.size > 0) return;
+    hoverRowId = id;
+    paintRangePreview(e.shiftKey);
+  });
+  listEl.addEventListener('mouseleave', () => { hoverRowId = null; paintRangePreview(false); });
+  const onShift = (e: KeyboardEvent) => { if (e.key === 'Shift' && hoverRowId) paintRangePreview(e.type === 'keydown'); };
+  window.addEventListener('keydown', onShift);
+  window.addEventListener('keyup', onShift);
+  window.addEventListener('blur', () => paintRangePreview(false));
+}
 let curState: AppState | null = null;
 let layerCtx: CommandContext | null = null; // set by setupLayerButtons, for the row context menu
 let listEl: HTMLElement | null = null;
@@ -449,6 +501,7 @@ export function updateLayersPanel(state: AppState): void {
   prevLayerIds = currentIds;
 
   bindScroll();
+  bindRangePreview();
   renderWindow();
   if (scrollToId) scrollRowIntoView(scrollToId);
   // Consume the one-shot toggle flag; its chevron was built this pass.
@@ -489,6 +542,7 @@ function buildRow(row: LayerRow, index: number): HTMLLIElement {
   if (shape.id === state.selectedShapeId || state.selectedShapeIds.includes(shape.id)) {
     li.classList.add('selected');
   }
+  if (rangePreview.has(shape.id)) li.classList.add('range-preview');
   li.setAttribute('data-id', shape.id);
   li.setAttribute('data-depth', String(depth));
   // Play the slide-in once for a freshly-added shape (consumed so scrolling the
@@ -702,21 +756,19 @@ function buildRow(row: LayerRow, index: number): HTMLLIElement {
   li.addEventListener('click', (e) => {
     state.activePanel = 'layers';
     if (e.shiftKey) {
-      // Range-select every visible row between the anchor and this one. The
-      // anchor is the last non-Shift pick (falling back to the current primary
-      // selection, e.g. when it was made on the canvas) and stays fixed so
-      // repeated Shift+clicks grow/shrink the range from the same origin.
-      const ids = vRows.map(r => r.shape.id);
-      const anchorId = (selectionAnchorId && ids.includes(selectionAnchorId))
-        ? selectionAnchorId : state.selectedShapeId;
-      const ai = anchorId ? ids.indexOf(anchorId) : -1;
-      const ci = ids.indexOf(shape.id);
-      if (ai === -1) {
+      // Range-select from the anchor to this row (see shiftRange / layerRangeIds
+      // for which rows that takes — notably, never a frame the range merely
+      // passes over). The anchor stays fixed so repeated Shift+clicks grow/shrink
+      // the range from the same origin; it is pinned here because a range made
+      // from a canvas selection has no panel anchor yet.
+      const anchorBefore = state.selectedShapeId;
+      const range = shiftRange(state, shape.id);
+      if (!range) {
         state.selectShape(shape.id);
         selectionAnchorId = shape.id;
       } else {
-        const [lo, hi] = ai <= ci ? [ai, ci] : [ci, ai];
-        state.selectMultiple(ids.slice(lo, hi + 1));
+        if (!selectionAnchorId || !state.selectedShapeIds.includes(selectionAnchorId)) selectionAnchorId = anchorBefore;
+        state.selectMultiple(range);
       }
     } else if (e.metaKey || e.ctrlKey) {
       // Toggle this row in/out of the selection without disturbing the rest.
