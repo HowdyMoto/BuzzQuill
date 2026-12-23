@@ -126,6 +126,8 @@ export function loadDocumentSVG(state: AppState, svgString: string, warn: (messa
   const doc = new DOMParser().parseFromString(ensureSvgNamespaces(svgString), 'image/svg+xml');
   const svgEl = doc.querySelector('svg');
   if (!svgEl) throw new Error('File is not a valid SVG.');
+  // A different document: tools keep their last-used style but let go of shape ids.
+  state.detachToolStyles();
 
   // Look for our embedded editor metadata.
   let meta: DocMeta | null = null;

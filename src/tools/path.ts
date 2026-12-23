@@ -185,16 +185,17 @@ export class PathTool extends BaseTool {
     el.setAttribute('d', this.buildPathD(this.nodes) + (this.closed ? ' Z' : ''));
     // Pen paths start unfilled, including closed loops. Fill can be added later.
     el.setAttribute('fill', 'none');
-    el.setAttribute('stroke', this.state.strokeNone ? 'none' : this.state.defaultStyle.stroke);
-    el.setAttribute('stroke-width', String(this.state.defaultStyle.strokeWidth));
-    if (this.state.defaultStyle.opacity !== 1) el.setAttribute('opacity', String(this.state.defaultStyle.opacity));
+    el.setAttribute('stroke', this.born.strokeNone ? 'none' : this.born.style.stroke);
+    el.setAttribute('stroke-width', String(this.born.style.strokeWidth));
+    if (this.born.style.opacity !== 1) el.setAttribute('opacity', String(this.born.style.opacity));
+    this.applyStrokeDetail(el);
 
     const name = `Path ${id.replace('shape-', '')}`;
     el.setAttribute('data-name', name);
 
-    this.state.addShape({
+    this.addDrawn({
       id, type: 'path', element: el, name,
-      style: { ...this.state.defaultStyle, fill: 'none', stroke: this.state.strokeNone ? 'none' : this.state.defaultStyle.stroke },
+      style: { ...this.born.style, fill: 'none', stroke: this.born.strokeNone ? 'none' : this.born.style.stroke },
       visible: true, locked: false,
     });
     this.nodes = [];

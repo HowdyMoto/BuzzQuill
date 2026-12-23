@@ -74,9 +74,9 @@ export class StarTool extends BaseTool {
     const name = `star ${id.replace('shape-', '#')}`;
     el.setAttribute('data-name', name);
 
-    this.state.addShape({
+    this.addDrawn({
       id, type: 'polygon', element: el, name,
-      style: { ...this.state.defaultStyle, fill: this.state.fillNone ? 'none' : this.state.defaultStyle.fill, stroke: this.state.strokeNone ? 'none' : this.state.defaultStyle.stroke },
+      style: { ...this.born.style, fill: this.born.fillNone ? 'none' : this.born.style.fill, stroke: this.born.strokeNone ? 'none' : this.born.style.stroke },
       visible: true, locked: false,
     }, this.startPt);
     this.previewEl = null;

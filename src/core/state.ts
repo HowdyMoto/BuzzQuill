@@ -20,6 +20,7 @@ import { PathJoinManager, type PathJoinHost } from './path-join';
 import { SharedPathEdit } from './shared-path-edit';
 import { PathDirectionManager, type PathDirectionHost, type ReverseResult } from './path-direction';
 import { LayerManager, type LayerHost } from './layers';
+import { ToolStyleMemory, type BornStyle } from './tool-styles';
 import {
   TextStyleRegistry, isTextStyleTarget, readTextStyleProps, applyTextStyleProps, overriddenKeys,
   type TextStyle, type TextStyleProps,
@@ -104,10 +105,12 @@ const PAINTABLE_LEAF_TAGS = new Set([
  * these serializers produce, and a literal "&nbsp;" in text serializes as
  * "&amp;nbsp;", so this never corrupts real content.
  */
-/** The fixed style new shapes are born with. New shapes ALWAYS use this — editing a
- *  panel styles the selected object but never "learns" a new default (deliberate:
- *  defaults change only via `resetDefaultStyle`/the Default Fill/Stroke command or the
- *  eyedropper). Single source of truth for both the initial value and the reset. */
+/** The fixed style new shapes are born with. Editing a panel styles the selected
+ *  object and never "learns" a new default (deliberate: the default changes only via
+ *  `resetDefaultStyle`/the Default Fill/Stroke command or the eyedropper). A drawing
+ *  tool may layer its own session-only last-used style on top (core/tool-styles.ts);
+ *  that memory is never persisted and `resetDefaultStyle` clears it. Single source
+ *  of truth for both the initial value and the reset. */
 function makeDefaultStyle(): ShapeStyle {
   return {
     fill: '#FFFFFF',
@@ -311,6 +314,8 @@ export class AppState {
 
   fillNone = false;
   strokeNone = false;
+  /** Per-tool last-used style, this session only (see core/tool-styles.ts). */
+  private toolStyles!: ToolStyleMemory;
   showTransparency = true; // checkerboard background on by default
 
   /** Document canvas-background colour, or null to use the editor's theme default.
@@ -666,6 +671,10 @@ export class AppState {
       onChange: () => this.notify(),
     };
     this.layerMgr = new LayerManager(layerHost);
+    this.toolStyles = new ToolStyleMemory({
+      base: () => ({ style: this.defaultStyle, fillNone: this.fillNone, strokeNone: this.strokeNone }),
+      findShape: (id) => this.findShapeById(id),
+    });
     this.textStyleReg = new TextStyleRegistry({ getDrawingLayer: () => this.drawingLayer });
     this.libraryReg = new LibraryRegistry({ getDrawingLayer: () => this.drawingLayer });
     // Style links: the "which objects use which library style" model + the
@@ -1289,6 +1298,7 @@ export class AppState {
 
   private notify(): void {
     if (this.notifyDepth > 0) { this.notifyPending = true; return; }
+    this.toolStyles.sync(this.selectedShapeIds);
     if (this.sharedPathEdit && !this.sharedPathEdit.valid(this.selectedShapeIds)) {
       this.sharedPathEdit = null;
       this.interactive = false;
@@ -3101,7 +3111,25 @@ export class AppState {
     Object.assign(this.defaultStyle, makeDefaultStyle());
     this.fillNone = false;
     this.strokeNone = false;
+    this.toolStyles.forget();
   }
+
+  // ---- Per-tool last-used style (session only) ----
+  // Lives in core/tool-styles.ts; AppState owns the memory and delegates.
+
+  /** The style a shape drawn by `tool` is born with: what that tool last drew (as
+   *  since restyled), else the fixed default. Tools that draw nothing fall through
+   *  to the default, so this is also what the panels show with nothing selected. */
+  newShapeStyle(tool: string = this.currentTool): BornStyle { return this.toolStyles.styleFor(tool); }
+  /** Record that `tool` drew `shape`, so its next shape starts the same way. */
+  noteToolShape(tool: string, shape: ShapeData): void { this.toolStyles.noteDrawn(tool, shape); }
+  /** Drop every tool's remembered style WITHOUT touching the default — for a
+   *  gesture that just set the default on purpose (eyedropper, Swap Fill/Stroke). */
+  forgetToolStyles(): void { this.toolStyles.forget(); }
+  /** Another document is loaded: remembered styles stay, shape ids are let go. */
+  detachToolStyles(): void { this.toolStyles.detach(); }
+  /** True while any tool is drawing with a remembered style rather than the default. */
+  get hasToolStyles(): boolean { return this.toolStyles.active; }
 
   /** Set the document's canvas-background colour (null = editor theme default) and
    *  paint the pasteboard. `record` is accepted for call-site symmetry, but the

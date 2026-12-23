@@ -95,6 +95,8 @@ export class EyedropperTool extends BaseTool {
       else { this.state.defaultStyle.stroke = sample.stroke; this.state.strokeNone = false; }
     }
     if (sample.strokeWidth !== undefined) this.state.defaultStyle.strokeWidth = sample.strokeWidth;
+    // A deliberate "next shape looks like THIS" — a tool's remembered style would mask it.
+    this.state.forgetToolStyles();
     this.state.onChange_public();
     showToast(`Picked ${this.describe(sample)} — select an object to paint it, or draw a new one`,
       2600, undefined, 'info');

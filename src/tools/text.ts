@@ -182,11 +182,11 @@ export class TextTool extends BaseTool {
 
     const fs = existing
       ? parseFloat(existing.getAttribute('font-size') ?? '24')
-      : (this.state.defaultStyle.fontSize ?? 24);
-    const family = existing?.getAttribute('font-family') ?? this.state.defaultStyle.fontFamily ?? 'Arial';
-    const weight = existing?.getAttribute('font-weight') ?? this.state.defaultStyle.fontWeight ?? 'normal';
-    const italic = (existing?.getAttribute('font-style') ?? this.state.defaultStyle.fontStyle) === 'italic';
-    const color = existing?.getAttribute('fill') ?? (this.state.fillNone ? '#000' : this.state.defaultStyle.fill);
+      : (this.born.style.fontSize ?? 24);
+    const family = existing?.getAttribute('font-family') ?? this.born.style.fontFamily ?? 'Arial';
+    const weight = existing?.getAttribute('font-weight') ?? this.born.style.fontWeight ?? 'normal';
+    const italic = (existing?.getAttribute('font-style') ?? this.born.style.fontStyle) === 'italic';
+    const color = existing?.getAttribute('fill') ?? (this.born.fillNone ? '#000' : this.born.style.fill);
     // When editing EXISTING text we keep the real (styled, stroked) glyphs visible and
     // live-update them as you type, so the overlay's own text must be invisible — just
     // its caret. New text has nothing underneath, so it stays visible in the overlay.
@@ -307,20 +307,20 @@ export class TextTool extends BaseTool {
 
   private createText(lines: string[]): void {
     const s = this.state;
-    const fs = s.defaultStyle.fontSize ?? 24;
+    const fs = this.born.style.fontSize ?? 24;
     const el = document.createElementNS(this.NS, 'text') as SVGTextElement;
     const id = s.nextId();
     el.id = id;
     el.setAttribute('x', String(this.anchor.x));
     el.setAttribute('y', String(this.anchor.y + (this.baselineSvg || fs * 0.85))); // first-line baseline, matching the editor overlay
     el.setAttribute('font-size', String(fs));
-    el.setAttribute('font-family', s.defaultStyle.fontFamily ?? 'Arial');
-    el.setAttribute('font-weight', s.defaultStyle.fontWeight ?? 'normal');
-    el.setAttribute('font-style', s.defaultStyle.fontStyle ?? 'normal');
-    el.setAttribute('fill', s.fillNone ? 'none' : s.defaultStyle.fill);
+    el.setAttribute('font-family', this.born.style.fontFamily ?? 'Arial');
+    el.setAttribute('font-weight', this.born.style.fontWeight ?? 'normal');
+    el.setAttribute('font-style', this.born.style.fontStyle ?? 'normal');
+    el.setAttribute('fill', this.born.fillNone ? 'none' : this.born.style.fill);
     // Text is fill-only by default — a stroke outlines the glyphs, which reads as a
     // mistake. The user can still add a stroke afterward via the Appearance panel.
-    if (s.defaultStyle.opacity !== 1) el.setAttribute('opacity', String(s.defaultStyle.opacity));
+    if (this.born.style.opacity !== 1) el.setAttribute('opacity', String(this.born.style.opacity));
     // A dragged-out box makes this AREA text: set the box BEFORE writing the
     // content so writeTextLines routes through the wrapping engine (#120).
     if (this.areaBox) {
@@ -335,9 +335,9 @@ export class TextTool extends BaseTool {
     const name = textLayerName(lines);
     el.setAttribute('data-name', name);
     el.setAttribute('data-name-auto', '1');
-    s.addShape({
+    this.addDrawn({
       id, type: 'text', element: el, name,
-      style: { ...s.defaultStyle, fill: s.fillNone ? 'none' : s.defaultStyle.fill, stroke: 'none', strokeWidth: 0 },
+      style: { ...this.born.style, fill: this.born.fillNone ? 'none' : this.born.style.fill, stroke: 'none', strokeWidth: 0 },
       visible: true, locked: false,
     });
   }

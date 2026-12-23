@@ -239,6 +239,10 @@ function setTool(toolName: ToolName): void {
   // switch fires no state change of its own).
   updateContextPopovers();
   updateToolHint(state);
+  // With nothing selected the paint controls show what the ACTIVE tool will draw.
+  // Once any tool has a last-used style that differs per tool, so re-render them
+  // on the switch (otherwise skipped: every tool would show the same default).
+  if (state.hasToolStyles && state.selectedShapeIds.length === 0) onStateChange();
 }
 
 function updateContextPopovers(): void { renderer.updateContextPopovers(); }

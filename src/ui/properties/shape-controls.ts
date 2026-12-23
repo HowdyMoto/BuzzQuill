@@ -111,20 +111,22 @@ export function updatePropertiesPanel(state: AppState): void {
 
   if (shapes.length === 0) {
     // ---- Nothing selected: reflect the tool defaults ----
-    const ds = state.defaultStyle;
+    // …of the ACTIVE tool: its last-used style this session, else the fixed default.
+    const born = state.newShapeStyle();
+    const ds = born.style;
     if (fillGroup) fillGroup.style.display = '';
     fillNoneBtn.classList.remove('indeterminate');
     resetTextProperties();
-    fillNoneBtn.classList.toggle('active', state.fillNone);
-    fillPreview.style.background = state.fillNone ? 'transparent' : paintPreviewBg(ds.fill, state);
+    fillNoneBtn.classList.toggle('active', born.fillNone);
+    fillPreview.style.background = born.fillNone ? 'transparent' : paintPreviewBg(ds.fill, state);
     setSliderValue(fillOpacityInput, ds.fillOpacity ?? 1);
     putVal(propRx, String(ds.rx ?? 0)); propRx.placeholder = '';
     rxRow.style.display = 'none';
     updateNodeRow(state);
     const rotRow0 = document.getElementById('prop-rotation-row');
     if (rotRow0) rotRow0.style.display = '';
-    fillSwatch.style.background = state.fillNone ? 'transparent' : paintPreviewBg(ds.fill, state);
-    strokeSwatch.style.borderColor = state.strokeNone ? 'transparent' : (ds.stroke.startsWith('url(') ? '#888' : ds.stroke);
+    fillSwatch.style.background = born.fillNone ? 'transparent' : paintPreviewBg(ds.fill, state);
+    strokeSwatch.style.borderColor = born.strokeNone ? 'transparent' : (ds.stroke.startsWith('url(') ? '#888' : ds.stroke);
     return;
   }
 

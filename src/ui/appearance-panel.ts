@@ -44,8 +44,11 @@ function svgIcon(html: string): HTMLElement { const s = el('span'); s.innerHTML 
 function stackOf(state: AppState): AppearanceLayer[] {
   const shape = state.getSelectedShape();
   if (shape) return state.getAppearance(shape.id);
-  const ds = state.defaultStyle;
-  if (state.strokeNone) return [];
+  // Nothing selected: the stroke the ACTIVE tool will draw (its last-used style
+  // this session, else the fixed default). Display only — commit() stays a no-op.
+  const born = state.newShapeStyle();
+  const ds = born.style;
+  if (born.strokeNone) return [];
   const L: AppearanceLayer = { t: 'stroke', paint: ds.stroke, width: ds.strokeWidth, opacity: ds.strokeOpacity ?? 1 };
   if (ds.strokeDasharray) L.dash = ds.strokeDasharray;
   if (ds.strokeDashoffset) L.dashOffset = ds.strokeDashoffset;
