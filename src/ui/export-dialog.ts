@@ -86,6 +86,37 @@ interface TargetSnapshot {
   fonts: EmbeddedFont[];
   namespaces: string;
 }
+/** What a target's pixels sit on, resolved the way the encoder resolves it:
+ *  'transparent', or the solid colour painted under the artwork. Formats with no
+ *  alpha channel (JPG/BMP/GIF) are never transparent — an unset background is the
+ *  white matte rasterizeTo falls back to. The panel's summary line and preview read
+ *  this, so what they claim is what the file contains. */
+export function effectiveBackground(t: ExportTarget): string {
+  const bg = targetBackground(t);
+  if (bg && bg !== 'transparent') return bg;
+  return (t.format === 'jpg' || t.format === 'bmp' || t.format === 'gif') ? '#FFFFFF' : 'transparent';
+}
+
+/** A small PNG (data URL) of what a target will export, for the panel's
+ *  light/dark preview. Goes through the SAME build path as the real export —
+ *  same bounds, same fonts, same background — only smaller: the longest side is
+ *  `maxPx`, never more than the target's real output. Transforms are not baked
+ *  (baking changes markup, not pixels) so a preview stays cheap. */
+export async function renderTargetPreview(state: AppState, ab: Artboard, t: ExportTarget, maxPx: number): Promise<string> {
+  const probe: ExportTarget = { ...t, format: 'png', bake: false, background: effectiveBackground(t) };
+  const captured = captureTarget(state, ab, probe, new Map());
+  const full = outputDims(captured.fit.rect, t);
+  const k = Math.min(1, maxPx / Math.max(full.w, full.h));
+  const sized: ExportTarget = { ...probe, scale: 1, width: Math.max(1, Math.round(full.w * k)), height: Math.max(1, Math.round(full.h * k)) };
+  const { blob } = await buildTargetFile(ab, sized, captured, new Map());
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error('Preview could not be read'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 function captureTarget(state: AppState, ab: Artboard, t: ExportTarget, drawings: Map<boolean, { content: string; warnings: string[] }>): TargetSnapshot {
   const bake = t.bake ?? state.bakeTransformsOnExport;
   let drawing = drawings.get(bake);

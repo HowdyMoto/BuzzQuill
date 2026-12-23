@@ -10,7 +10,7 @@ import type { FrameGrid, ExportTarget, Artboard } from '../core/types';
 import { defaultFrameGrid } from '../core/frame-chrome';
 import { exportRect } from '../core/export-scope';
 import { openSolidColorPicker } from './color-picker';
-import { exportArtboardToFile, changeExportFolder } from './export-dialog';
+import { exportArtboardToFile, changeExportFolder, effectiveBackground, renderTargetPreview } from './export-dialog';
 import { playExportSequence } from './feedback';
 import { rememberedExportDirName, hasRememberedExportDir, forgetExportDir } from '../core/export-store';
 import { createSelect, setToggle } from './components';
@@ -291,6 +291,107 @@ function resolvedPx(t: ExportTarget, ab: { width: number; height: number } | und
   return `${w}×${h} px`;
 }
 
+/** How a target's background reads in words — the transparency state, stated
+ *  outright rather than left to a switch inside the options card. Formats with no
+ *  alpha channel say so, since "PNG → JPG" silently losing transparency is the
+ *  classic export surprise. */
+function backgroundLabel(t: ExportTarget): string {
+  const bg = effectiveBackground(t);
+  if (bg === 'transparent') return 'Transparent';
+  const opaqueFormat = t.format === 'jpg' || t.format === 'bmp' || t.format === 'gif';
+  return opaqueFormat ? `No alpha · ${bg.toUpperCase()}` : `Solid ${bg.toUpperCase()}`;
+}
+
+/** Fill a target's always-visible summary line: the exact pixels the file will
+ *  have, and what they sit on (a checkerboard chip for transparent, the colour
+ *  otherwise). This is the answer to "what am I about to export?" without opening
+ *  the options card or hovering for a tooltip. */
+function paintSummary(el: HTMLElement, t: ExportTarget, rect: { width: number; height: number } | undefined): void {
+  const bg = effectiveBackground(t);
+  const size = document.createElement('span');
+  size.className = 'fp-target-px';
+  size.textContent = resolvedPx(t, rect);
+  const chip = document.createElement('span');
+  chip.className = 'fp-target-alpha';
+  chip.classList.toggle('is-transparent', bg === 'transparent');
+  if (bg !== 'transparent') chip.style.background = bg;
+  const label = document.createElement('span');
+  label.className = 'fp-target-bg';
+  label.textContent = backgroundLabel(t);
+  el.replaceChildren(size, chip, label);
+  el.title = `Exports ${size.textContent} · ${label.textContent}`;
+}
+
+// ---- Light / dark preview ---------------------------------------------------
+// The last rendered preview per target row, so a rebuilt card shows it at once
+// instead of flashing empty while the fresh one renders. `bg` guards against
+// showing a solid-background render in the transparent layout (and vice versa).
+const previewCache = new Map<string, { bg: string; url: string }>();
+const previewTimers = new Map<string, number>();
+const previewGen = new Map<string, number>();
+const PREVIEW_PX = 256;        // longest side rendered; tiles display it at ≤ half that
+const PREVIEW_DEBOUNCE = 180;  // ms — a scrubbed size field renders once, on settle
+
+/** Render (debounced) what `t` will export and show it in `imgs`. Each call
+ *  supersedes the previous one for the same row, so only the newest lands. */
+function schedulePreview(state: AppState, ab: Artboard, t: ExportTarget, key: string, box: HTMLElement, imgs: HTMLImageElement[]): void {
+  const gen = (previewGen.get(key) ?? 0) + 1;
+  previewGen.set(key, gen);
+  window.clearTimeout(previewTimers.get(key));
+  previewTimers.set(key, window.setTimeout(() => {
+    const bg = effectiveBackground(t);
+    renderTargetPreview(state, ab, { ...t }, PREVIEW_PX).then((url) => {
+      if (previewGen.get(key) !== gen) return;
+      previewCache.set(key, { bg, url });
+      box.classList.remove('is-failed');
+      for (const img of imgs) { img.src = url; img.hidden = false; }
+    }, () => {
+      if (previewGen.get(key) !== gen) return;
+      box.classList.add('is-failed');
+      for (const img of imgs) img.hidden = true;
+    });
+  }, PREVIEW_DEBOUNCE));
+}
+
+/** The preview block at the top of an expanded target card. A transparent target
+ *  is shown twice — on white and on near-black — because that is the only way to
+ *  SEE alpha and catch a pale edge that vanishes on one of them. A target with a
+ *  solid background is shown once, on that background, labelled as such. */
+function buildPreview(state: AppState, t: ExportTarget, ab: Artboard, key: string): { el: HTMLElement; refresh: () => void } {
+  const box = document.createElement('div');
+  box.className = 'fp-preview';
+  const bg = effectiveBackground(t);
+  const transparent = bg === 'transparent';
+  const tiles: [string, string][] = transparent
+    ? [['is-light', 'On light'], ['is-dark', 'On dark']]
+    : [['is-solid', 'No transparency']];
+  const cached = previewCache.get(key);
+  const imgs: HTMLImageElement[] = [];
+  for (const [cls, caption] of tiles) {
+    const tile = document.createElement('figure');
+    tile.className = `fp-preview-tile ${cls}`;
+    const stage = document.createElement('div');
+    stage.className = 'fp-preview-stage';
+    const img = document.createElement('img');
+    img.alt = `Export preview ${caption.toLowerCase()}`;
+    img.draggable = false;
+    if (cached && cached.bg === bg) img.src = cached.url; else img.hidden = true;
+    stage.appendChild(img);
+    const cap = document.createElement('figcaption');
+    cap.textContent = caption;
+    tile.append(stage, cap);
+    box.appendChild(tile);
+    imgs.push(img);
+  }
+  const failed = document.createElement('div');
+  failed.className = 'fp-preview-failed';
+  failed.textContent = 'Preview unavailable';
+  box.appendChild(failed);
+  const refresh = () => schedulePreview(state, ab, t, key, box, imgs);
+  refresh();
+  return { el: box, refresh };
+}
+
 // Which target rows are expanded, by index — kept across rebuilds so committing a
 // value (which re-derives the list) doesn't snap the open card shut. Scoped to one
 // frame; reset when a different frame's rows are built.
@@ -437,12 +538,19 @@ function buildExportRows(state: AppState, fid: string): void {
         label: f.toUpperCase(),
         action: () => {
           t.format = f; fmt.textContent = f.toUpperCase(); name.title = `${t.name}.${f}`; commit(true);
+          refreshSummary(); // a format without alpha changes the transparency state
           if (!opts.hidden) renderOpts(); // options are format-specific
         },
       })));
     });
 
     const outputPx = () => resolvedPx(t, ab ? exportRect(state, ab, t.bounds).rect : undefined);
+
+    // Always-visible result line: exact output pixels + transparency state.
+    const summary = document.createElement('div');
+    summary.className = 'fp-target-summary';
+    const refreshSummary = () => paintSummary(summary, t, ab ? exportRect(state, ab, t.bounds).rect : undefined);
+    refreshSummary();
 
     // Size — one smart field: "2×", "512", or "512×512".
     const size = document.createElement('input');
@@ -457,6 +565,7 @@ function buildExportRows(state: AppState, fid: string): void {
       t.scale = parsed.scale; t.width = parsed.width; t.height = parsed.height;
       size.title = `Size — type 2×, 512, or 512×512  ·  → ${outputPx()}`;
       commit(record);
+      refreshSummary();
     };
     size.addEventListener('input', () => applySize(false));
     size.addEventListener('change', () => { applySize(true); size.value = formatSize(t); }); // normalise on blur
@@ -466,8 +575,12 @@ function buildExportRows(state: AppState, fid: string): void {
     const syncCollapsed = () => {
       name.value = t.name; name.title = `${t.name}.${t.format}`;
       size.value = formatSize(t); size.title = `Size — type 2×, 512, or 512×512  ·  → ${outputPx()}`;
+      refreshSummary();
     };
-    const renderOpts = () => buildTargetOptions(state, t, opts, { ab, commit, syncCollapsed });
+    const renderOpts = () => buildTargetOptions(state, t, opts, {
+      ab, syncCollapsed, previewKey: `${fid}:${i}`,
+      commit: (record) => { commit(record); refreshSummary(); },
+    });
 
     // Options disclosure caret.
     const gear = document.createElement('button');
@@ -508,7 +621,7 @@ function buildExportRows(state: AppState, fid: string): void {
     const wrap = document.createElement('div');
     wrap.className = 'fp-target-wrap';
     wrap.classList.toggle('open', !opts.hidden); // rebuilt while open → unified card
-    wrap.append(row, opts);
+    wrap.append(row, summary, opts);
     list.appendChild(wrap);
   });
 
@@ -521,6 +634,8 @@ interface TargetOptCtx {
   ab: Artboard | undefined;
   commit: (record: boolean) => void;
   syncCollapsed: () => void;
+  /** Identifies this target's row for the preview cache. */
+  previewKey: string;
 }
 
 /** Render a target's expanded settings card into `container` (cleared first). The
@@ -533,7 +648,9 @@ interface TargetOptCtx {
  *  collapsed row via ctx.syncCollapsed. */
 function buildTargetOptions(state: AppState, t: ExportTarget, container: HTMLElement, ctx: TargetOptCtx): void {
   container.replaceChildren();
-  const commit = (record = true) => { ctx.commit(record); refreshOutput(); };
+  const preview = ctx.ab ? buildPreview(state, t, ctx.ab, ctx.previewKey) : null;
+  if (preview) container.appendChild(preview.el);
+  const commit = (record = true) => { ctx.commit(record); refreshOutput(); preview?.refresh(); };
   const measured = ctx.ab ? exportRect(state, ctx.ab, t.bounds) : undefined;
   const output = document.createElement('div'); output.className = 'fp-opt-caption';
   const refreshOutput = () => {

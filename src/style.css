@@ -2393,6 +2393,49 @@ body.ap-reordering, body.ap-reordering * { cursor: grabbing !important; user-sel
   background: var(--ai-input); color: var(--ai-text);
   border-color: var(--ai-accent); outline: none;
 }
+/* The result line: exact output pixels + transparency state, always on show —
+   the answer to "what am I about to export?" at reading size, not in a tooltip.
+   Indented to sit under the filename (past the caret column). */
+.fp-target-summary {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 8px 6px 28px; min-width: 0;
+  font-size: 11px; color: var(--ai-text-dim); white-space: nowrap;
+}
+.fp-target-px { color: var(--ai-text); font-variant-numeric: tabular-nums; font-weight: 600; }
+.fp-target-bg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fp-target-alpha {
+  flex: 0 0 auto; width: 11px; height: 11px; border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--ai-border-light);
+}
+.fp-target-alpha.is-transparent {
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #b8b8b8 25%, transparent 25%, transparent 75%, #b8b8b8 75%),
+    linear-gradient(45deg, #b8b8b8 25%, transparent 25%, transparent 75%, #b8b8b8 75%);
+  background-size: 6px 6px; background-position: 0 0, 3px 3px;
+}
+.fp-target-wrap.open .fp-target-summary { padding-top: 6px; border-bottom: 1px solid var(--ai-border); }
+/* Light / dark preview: the export on white and on near-black, side by side, so
+   alpha and pale or dark edges are checked by eye before the file is written. The
+   tile colours are fixed (not theme tokens) — they stand for the surfaces the
+   exported file will meet, not for this app's chrome. */
+.fp-preview { display: flex; gap: 6px; }
+.fp-preview-tile { flex: 1 1 0; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
+.fp-preview-stage {
+  height: 96px; padding: 8px; border-radius: 5px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: inset 0 0 0 1px var(--ai-border);
+}
+.fp-preview-tile.is-light .fp-preview-stage { background: #ffffff; }
+.fp-preview-tile.is-dark .fp-preview-stage { background: #16171a; }
+.fp-preview-tile.is-solid .fp-preview-stage { background: var(--ai-input); }
+.fp-preview-stage img { max-width: 100%; max-height: 100%; display: block; }
+.fp-preview-stage img[hidden] { display: none; }
+.fp-preview-tile.is-solid .fp-preview-stage img { box-shadow: 0 0 0 1px var(--ai-border-light); }
+.fp-preview-tile figcaption { font-size: 10px; color: var(--ai-text-dim); text-align: center; }
+.fp-preview-failed { display: none; font-size: 10px; color: var(--ai-text-dim); align-self: center; }
+.fp-preview.is-failed .fp-preview-tile { display: none; }
+.fp-preview.is-failed .fp-preview-failed { display: block; }
 .fp-target-x {
   flex: 0 0 auto; width: 18px; height: 18px;
   display: flex; align-items: center; justify-content: center;
@@ -2804,6 +2847,16 @@ body.ap-reordering, body.ap-reordering * { cursor: grabbing !important; user-sel
 .layer-item.selected:hover,
 .layer-child.selected:hover {
   background: rgba(77, 124, 254, 0.28);
+}
+
+/* Shift-hover range preview: the rows a Shift+click here WOULD select, shown before
+   the click. An accent edge on a faint tint — clearly "pending", never
+   mistaken for the solid selected state. Rows the range skips (a frame it passes
+   over) simply stay unmarked, which is the point. */
+.layer-item.range-preview:not(.selected),
+.layer-child.range-preview:not(.selected) {
+  background: rgba(77, 124, 254, 0.09);
+  box-shadow: inset 2px 0 0 rgba(77, 124, 254, 0.75);
 }
 
 /* Drag-to-reorder feedback */
