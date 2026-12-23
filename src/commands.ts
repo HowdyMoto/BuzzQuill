@@ -403,7 +403,8 @@ export const COMMANDS: Command[] = [
     id: 'color.default-colors', label: 'Default Fill/Stroke', kind: 'action', accel: 'D',
     run: (c) => {
       // Restore the whole fixed new-shape style (fill, stroke, 1px width, dashes, …) —
-      // the deliberate reset for the "fixed defaults" model.
+      // the deliberate reset for the "fixed defaults" model. Also forgets every
+      // tool's last-used style (core/tool-styles.ts), so D is the one way back.
       c.state.resetDefaultStyle();
       c.state.onChange_public();
     },
@@ -414,6 +415,7 @@ export const COMMANDS: Command[] = [
       const s = c.state;
       [s.defaultStyle.fill, s.defaultStyle.stroke] = [s.defaultStyle.stroke, s.defaultStyle.fill];
       [s.fillNone, s.strokeNone] = [s.strokeNone, s.fillNone];
+      s.forgetToolStyles(); // a remembered tool style would mask the swap just asked for
       s.onChange_public();
     },
   },

@@ -554,8 +554,11 @@ function applyNone(state: AppState): void {
 
 function getCurrentColor(state: AppState, target: 'fill' | 'stroke'): string {
   const shape = state.getSelectedShape();
-  if (target === 'fill') return shape ? shape.style.fill : (state.fillNone ? 'none' : state.defaultStyle.fill);
-  return shape ? shape.style.stroke : (state.strokeNone ? 'none' : state.defaultStyle.stroke);
+  // Nothing selected: what the ACTIVE tool will draw next (its last-used style, else
+  // the fixed default), so the swatch never promises a colour the tool won't use.
+  const born = state.newShapeStyle();
+  if (target === 'fill') return shape ? shape.style.fill : (born.fillNone ? 'none' : born.style.fill);
+  return shape ? shape.style.stroke : (born.strokeNone ? 'none' : born.style.stroke);
 }
 
 // ===================== COLOR UTILS =====================

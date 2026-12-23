@@ -270,6 +270,7 @@ export class DocumentManager {
    *  the incoming tab. runBatched coalesces those into a single notify emitted after
    *  everything below is in place. */
   private loadTabIntoState(t: DocTab): void {
+    this.state.detachToolStyles(); // shape ids mean something else in the incoming document
     this.state.runBatched(() => {
       if (t.svg == null) {
         this.state.importHistory({ entries: [], index: -1, savedIndex: 0 });

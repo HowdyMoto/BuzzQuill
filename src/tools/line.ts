@@ -20,8 +20,8 @@ export class LineTool extends BaseTool {
     el.setAttribute('x2', String(pt.x));
     el.setAttribute('y2', String(pt.y));
     el.setAttribute('fill', 'none');
-    el.setAttribute('stroke', this.state.strokeNone ? 'none' : this.state.defaultStyle.stroke);
-    el.setAttribute('stroke-width', String(this.state.defaultStyle.strokeWidth));
+    el.setAttribute('stroke', this.born.strokeNone ? 'none' : this.born.style.stroke);
+    el.setAttribute('stroke-width', String(this.born.style.strokeWidth));
 
     const guidesLayer = this.svgCanvas.querySelector('#guides-layer')!;
     guidesLayer.appendChild(el);
@@ -70,9 +70,10 @@ export class LineTool extends BaseTool {
     el.setAttribute('x2', String(x2));
     el.setAttribute('y2', String(y2));
     el.setAttribute('fill', 'none');
-    el.setAttribute('stroke', this.state.strokeNone ? 'none' : this.state.defaultStyle.stroke);
-    el.setAttribute('stroke-width', String(this.state.defaultStyle.strokeWidth));
-    if (this.state.defaultStyle.opacity !== 1) el.setAttribute('opacity', String(this.state.defaultStyle.opacity));
+    el.setAttribute('stroke', this.born.strokeNone ? 'none' : this.born.style.stroke);
+    el.setAttribute('stroke-width', String(this.born.style.strokeWidth));
+    if (this.born.style.opacity !== 1) el.setAttribute('opacity', String(this.born.style.opacity));
+    this.applyStrokeDetail(el);
 
     // An arrow is just a line with the shared arrowhead marker (fill="context-stroke",
     // so it tracks the stroke colour). marker-end round-trips through history; the
@@ -85,9 +86,9 @@ export class LineTool extends BaseTool {
     const name = `${this.arrowhead ? 'Arrow' : 'Line'} ${id.replace('shape-', '')}`;
     el.setAttribute('data-name', name);
 
-    this.state.addShape({
+    this.addDrawn({
       id, type: 'line', element: el, name,
-      style: { ...this.state.defaultStyle, fill: 'none', stroke: this.state.strokeNone ? 'none' : this.state.defaultStyle.stroke },
+      style: { ...this.born.style, fill: 'none', stroke: this.born.strokeNone ? 'none' : this.born.style.stroke },
       visible: true, locked: false,
     }, this.startPt);
     this.currentEl = null;
